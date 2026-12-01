@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Read installed Omarchy themes and remember the last active themes seen by Island."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import tomllib
+
+
+HOME = Path.home()
+OMARCHY = Path(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy")
+PACKAGED = Path("/usr/share/omarchy")
+USER_CONFIG = HOME / ".config/omarchy"
+NATIVE_STATE = HOME / ".local/state/omarchy"
+ISLAND_STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "omarchy/island"
+STILLS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+COLOR_ROLES = (
+    ("background",),
+    ("foreground",),
+    ("accent", "blue", "color4"),
+    ("red", "color1"),
+    ("green", "color2"),
+    ("yellow", "color3"),
+    ("magenta", "color5"),
+    ("cyan", "color6"),
+)
+
+
+def read_text(path):
+    try:
+        with path.open(encoding="utf-8") as source:
+            return source.read(65536).strip()
+    except (OSError, UnicodeError):
+        return ""
+
+
+def modified(path):
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def label(slug):
+    return re.sub(r"(^|-)([a-z])", lambda match: match[1] + match[2].upper(), slug).replace("-", " ")
+
+
+def installed_themes():
+    result = subprocess.run(["omarchy-theme-list", "--folders"], check=True,
+                            capture_output=True, text=True, timeout=6)
+    for name in result.stdout.splitlines():
+        if not name or name.startswith(".") or "/" in name or not name.isprintable():
+            continue
+        # Older releases print display names even when given --folders.
+        if not any((root / name).is_dir() for root in (USER_CONFIG / "themes", OMARCHY / "themes")):
+            name = name.lower().replace(" ", "-")
+        if any((root / name).is_dir() for root in (USER_CONFIG / "themes", OMARCHY / "themes")):
+            yield name
+
+
+def last_used(current, current_path, names):
+    try:
+        ISLAND_STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with (ISLAND_STATE / "theme-history.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            path = ISLAND_STATE / "theme-history.json"
+            try:
+                stored = json.loads(read_text(path))
+            except ValueError:
+                stored = {}
+            if not isinstance(stored, dict):
+                stored = {}
+            history = {name: stored[name] for name in names if type(stored.get(name)) is int}
+            if current in names:
+                history[current] = max(history.get(current, 0), modified(current_path))
+            if history != stored:
+                with tempfile.NamedTemporaryFile(mode="w", dir=ISLAND_STATE, delete=False) as output:
+                    temp = Path(output.name)
+                    try:
+                        json.dump(history, output)
+                        output.flush()
+                        temp.replace(path)
+                    finally:
+                        temp.unlink(missing_ok=True)
+            return history
+    except OSError:
+        return {}
+
+
+def palette(directories):
+    for directory in directories:
+        path = directory / "colors.toml"
+        if not path.is_file():
+            continue
+        try:
+            values = tomllib.loads(read_text(path))
+        except ValueError:
+            return []
+        colors = []
+        for aliases in COLOR_ROLES:
+            for key in aliases:
+                color = values.get(key)
+                if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                    colors.append(color.lower())
+                    break
+        return list(dict.fromkeys(colors))
+    return []
+
+
+def is_still(path):
+    return path.suffix.lower() in STILLS and path.is_file()
+
+
+def wallpaper(name, directories, current, remembered):
+    if current == name:
+        try:
+            active = (NATIVE_STATE / "current/background").resolve(strict=True)
+            if is_still(active):
+                return str(active)
+        except (OSError, RuntimeError):
+            pass
+    previous = Path(read_text(remembered))
+    if previous.parent == NATIVE_STATE / "current/theme/backgrounds":
+        for directory in directories:
+            candidate = directory / "backgrounds" / previous.name
+            if is_still(candidate):
+                return str(candidate)
+    elif previous.is_absolute() and is_still(previous):
+        return str(previous)
+    backgrounds = [USER_CONFIG / "backgrounds" / name, *(directory / "backgrounds" for directory in directories)]
+    for directory in backgrounds:
+        try:
+            chosen = min((path for path in directory.iterdir() if is_still(path)), default=None)
+        except OSError:
+            continue
+        if chosen:
+            return str(chosen)
+    for directory in directories:
+        for extension in sorted(STILLS):
+            chosen = directory / ("preview" + extension)
+            if is_still(chosen):
+                return str(chosen)
+    return ""
+
+
+def catalog():
+    current_path = NATIVE_STATE / "current/theme.name"
+    current = read_text(current_path)
+    names = set(installed_themes())
+    history = last_used(current, current_path, names)
+    rows = []
+    for name in names:
+        directories = [USER_CONFIG / "themes" / name, OMARCHY / "themes" / name]
+        remembered = NATIVE_STATE / "theme-backgrounds" / name
+        rows.append({
+            "id": name,
+            "label": label(name),
+            "current": name == current,
+            "recent": max(history.get(name, 0), modified(remembered)),
+            "palette": palette([NATIVE_STATE / "current/theme", *directories] if name == current else directories),
+            "wallpaper": wallpaper(name, [*directories, PACKAGED / "themes" / name], current, remembered),
+        })
+    rows.sort(key=lambda row: (not row["current"], -row.pop("recent"), row["label"].casefold(), row["id"]))
+    return rows
+
+
+if __name__ == "__main__":
+    print(json.dumps(catalog()))

@@ -15,6 +15,7 @@ QtObject {
     function timers(): void { if (root.widget) root.widget.openModuleDetails("timers") }
     function controls(): void { if (root.widget) root.widget.openControls() }
     function system(): void { if (root.widget) root.widget.openSystem() }
+    function themes(): void { if (root.widget) root.widget.openThemes() }
     function calendar(): void { if (root.widget) root.widget.openCalendar() }
     function weather(): void { if (root.widget) root.widget.openWeather() }
     function toggle(): void { if (root.widget) root.widget.toggle() }

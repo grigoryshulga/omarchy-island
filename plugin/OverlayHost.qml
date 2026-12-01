@@ -22,7 +22,8 @@ Item {
   Loader {
     id: loader
     anchors.fill: parent
-    sourceComponent: root.activeOverlay === "system" ? system : null
+    sourceComponent: root.activeOverlay === "system" ? system
+      : root.activeOverlay === "themes" ? themes : null
   }
 
   Component {
@@ -34,6 +35,20 @@ Item {
       interactive: root.interactive
       presenting: root.presenting
       bleed: root.bleed
+      maximumHeight: root.maximumHeight
+      execute: root.execute
+      onBackRequested: root.backRequested()
+      onCloseRequested: root.closeRequested()
+    }
+  }
+
+  Component {
+    id: themes
+
+    ThemeOverlay {
+      strings: root.strings
+      feedback: root.feedback
+      interactive: root.interactive
       maximumHeight: root.maximumHeight
       execute: root.execute
       onBackRequested: root.backRequested()

@@ -189,6 +189,34 @@ Select the power icon in the Overview header or run `omarchy-shell island system
 
 Use Tab, the arrow keys, or H/J/K/L to navigate. Enter, Space, or the number beside an action selects it. Log out, Restart, and Shut down ask for confirmation and focus **Cancel** first. Escape cancels confirmation or goes back. Opening via IPC lets Escape close the popup. Bind that command to a shortcut if desired.
 
+### Themes
+
+Run `omarchy-shell island themes` to open the wallpaper and palette gallery. The active theme appears first, followed by recently used themes. Themes without usage history follow in alphabetical order. Island combines Omarchy's remembered background timestamps with the themes it has seen active.
+
+Type a name to filter. Up and Down browse from the search field. Tab into the gallery for Left and Right. Page Up and Page Down jump five items, and Home and End go to either end of the gallery. Swipe horizontally or click a neighboring preview to select it. Enter or **Apply** changes the desktop theme using Omarchy. Escape clears the search before closing.
+
+To use the gallery from Omarchy's theme shortcuts, add this to your Hyprland user bindings:
+
+```lua
+hl.unbind("SUPER + CTRL + T")
+hl.unbind("SUPER + CTRL + SHIFT + SPACE")
+o.bind("SUPER + CTRL + T", "Island themes", "omarchy-shell island themes")
+o.bind("SUPER + CTRL + SHIFT + SPACE", "Island themes", "omarchy-shell island themes")
+```
+
+For the **Appearance → Theme** menu entry, override its action in `~/.config/omarchy/extensions/omarchy-menu.jsonc`:
+
+```jsonc
+{
+  "appearance.theme": {
+    "icon": "󰸌",
+    "label": "Theme",
+    "aliases": ["theme", "themes"],
+    "action": "omarchy-shell island themes"
+  }
+}
+```
+
 ### Keyboard
 
 In the pinned popup, **Alt+1** opens the full Controls view inside Overview; **Alt+2–4** opens the main summary, Calendar, or Weather. Calendar and Weather can be disabled and are skipped by wheel and swipe navigation; the remaining shortcuts keep their numbers. There is no tab strip. Click the date or current weather in the main header to open the corresponding page; Back or Escape returns to that header and restores focus. Back or Escape from a panel opened through an Overview favorite returns directly to the summary and restores the favorite focus. When opened from All controls, it returns to that list first. **Tab / Shift+Tab** moves focus; **arrow keys / H J K L** select neighboring controls; **Enter / Space** activates the focused item. Text fields retain normal typing and caret movement. Space also toggles playback in Overview when not handled by a focused control. Escape returns along the same entry route before closing the popup. Dropdowns handle their own selection keys and Escape. Focusing an icon-only button with a tooltip reveals its label after a short delay. Escape dismisses the tooltip.
@@ -222,7 +250,7 @@ Google OAuth/account selection and event editing are not included. [Integration 
 ### IPC
 
 ```text
-omarchy-shell island open|close|toggle|controls|system|timers|calendar|weather|settings|status
+omarchy-shell island open|close|toggle|controls|system|themes|timers|calendar|weather|settings|status
 omarchy-shell notifications probe|toggleDnd|dismissAll
 omarchy-shell island-update refresh|clear
 ```

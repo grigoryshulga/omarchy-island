@@ -180,9 +180,13 @@ BarWidget {
   }
   function openControls() {openModuleDetails("controls")}
   function openSystem(returnFocus) {
-    if (pinned && activeOverlay==="system") return
+    openOverlay("system",returnFocus)
+  }
+  function openThemes() {openOverlay("themes")}
+  function openOverlay(name,returnFocus) {
+    if (pinned && activeOverlay===name) return
     overlayReturnFocus=returnFocus || null
-    activeOverlay="system"
+    activeOverlay=name
     contentExpanded=true; pinned=true; hoverOpen=false; alertKind=""
   }
   function dismissOverlay() {
@@ -647,7 +651,7 @@ BarWidget {
 
       onExpandRequested: root.openOverview()
       onDismissRequested: root.close()
-      onPageRequested:index=>root.openPage(index)
+      onPageRequested:index=>{if (!root.activeOverlay) root.openPage(index)}
       onSystemRequested:target=>root.openSystem(target)
     }
   }
