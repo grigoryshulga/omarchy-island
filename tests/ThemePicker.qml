@@ -15,7 +15,7 @@ ShellRoot {
       id: host
       anchors.fill: parent
       strings: translations
-      activeOverlay: test.open ? "themes" : ""
+      activeOverlay: test.open ? (test.wallpapers ? "wallpapers" : "themes") : ""
       interactive: test.open
       execute: argv => test.commands.push(argv)
       onBackRequested: test.open = false
@@ -27,6 +27,7 @@ ShellRoot {
     id: test
     when: false
     property bool open: false
+    property bool wallpapers: false
     property var commands: []
 
     function checkCenter(gallery) {
@@ -42,7 +43,7 @@ ShellRoot {
     function item(name) { return findChild(host, name) }
 
     function paste(text, useInsert) {
-      const search = item("themeSearch")
+      const search = item(wallpapers ? "wallpaperSearch" : "themeSearch")
       search.text = text
       search.selectAll()
       search.copy()
@@ -154,6 +155,38 @@ ShellRoot {
       compare(commands.length, 1)
     }
 
+    function test_wallpapers() {
+      wallpapers = true
+      open = true
+      const search = item("wallpaperSearch")
+      const gallery = item("wallpaperGallery")
+      const apply = item("wallpaperApply")
+      tryCompare(search, "activeFocus", true, 500)
+      tryCompare(gallery, "count", 3, 1500)
+      compare(gallery.currentItem.theme.label, "Aurora Sky")
+      verify(gallery.currentItem.theme.current)
+      checkCenter(gallery)
+      compare(search.parent, apply.parent)
+      verify(!item("themeRemove").visible)
+
+      paste("https://github.com/island/example-theme")
+      compare(Island.ThemeLibraryState.status, "")
+      compare(gallery.count, 0)
+      keyClick(Qt.Key_Escape)
+      compare(gallery.count, 3)
+
+      typeText("loop")
+      tryCompare(gallery, "count", 1, 500)
+      const selected = gallery.currentItem.theme
+      verify(selected.video && !selected.current)
+      tryCompare(findChild(gallery.currentItem, "wallpaperThumbnail"), "status", Image.Ready, 500)
+      verify(selected.wallpaper.endsWith("video-preview.png"))
+      verify(selected.id.endsWith("City Loop.mp4"))
+      keyClick(Qt.Key_Return)
+      compare(commands[1], ["omarchy-theme-bg-set", selected.id])
+      verify(!open)
+    }
+
     function test_install() {
       Island.Preferences.values = {animationsEnabled: true}
       open = true
@@ -212,6 +245,7 @@ ShellRoot {
         test.test_themes()
         test.test_install()
         test.test_remove()
+        test.test_wallpapers()
         console.log("THEME_PICKER_PASS")
       } catch (error) {
         console.log("THEME_PICKER_FAIL", error, error.stack)

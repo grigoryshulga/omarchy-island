@@ -23,7 +23,7 @@ Item {
     id: loader
     anchors.fill: parent
     sourceComponent: root.activeOverlay === "system" ? system
-      : root.activeOverlay === "themes" ? themes : null
+      : root.activeOverlay === "themes" ? themes : root.activeOverlay === "wallpapers" ? wallpapers : null
   }
 
   Component {
@@ -42,17 +42,16 @@ Item {
     }
   }
 
-  Component {
-    id: themes
-
-    ThemeOverlay {
-      strings: root.strings
-      feedback: root.feedback
-      interactive: root.interactive
-      maximumHeight: root.maximumHeight
-      execute: root.execute
-      onBackRequested: root.backRequested()
-      onCloseRequested: root.closeRequested()
-    }
+  component Gallery: ThemeOverlay {
+    strings: root.strings
+    feedback: root.feedback
+    interactive: root.interactive
+    maximumHeight: root.maximumHeight
+    execute: root.execute
+    onBackRequested: root.backRequested()
+    onCloseRequested: root.closeRequested()
   }
+
+  Component { id: themes; Gallery {} }
+  Component { id: wallpapers; Gallery { wallpaperMode: true } }
 }

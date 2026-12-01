@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""List the active theme's backgrounds using Omarchy's media preview index."""
+import json
+from pathlib import Path
+import re
+import subprocess
+
+
+CURRENT = Path.home() / ".local/state/omarchy/current"
+USER_BACKGROUNDS = Path.home() / ".config/omarchy/backgrounds"
+VIDEOS = {".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi"}
+
+
+def resolve_file(path):
+    try:
+        resolved = path.resolve(strict=True)
+        return resolved if resolved.is_file() else None
+    except (OSError, RuntimeError):
+        return None
+
+
+def catalog():
+    directories = [CURRENT / "theme/backgrounds"]
+    try:
+        theme = (CURRENT / "theme.name").read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        theme = ""
+    if theme and not theme.startswith(".") and "/" not in theme and theme.isprintable():
+        directories.append(USER_BACKGROUNDS / theme)
+    directories = [directory for directory in directories if directory.is_dir()]
+    if not directories:
+        return []
+
+    active = resolve_file(CURRENT / "background")
+    result = subprocess.run(
+        ["omarchy-menu-images", "--lazy-thumbnails", "--print-rows", *directories],
+        check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=45,
+    )
+    rows = {}
+    for line in result.stdout.splitlines():
+        columns = line.split("\t")
+        if len(columns) != 2:
+            continue
+        original, preview = map(Path, columns)
+        if not original.is_absolute() or not preview.is_absolute():
+            continue
+        media = resolve_file(original)
+        if media is None or media in rows:
+            continue
+        video = original.suffix.lower() in VIDEOS
+        thumbnail = resolve_file(preview)
+        if video and preview == original:
+            thumbnail = None
+        name = re.sub(r"[_-]+", " ", original.stem).strip() or original.stem
+        rows[media] = {
+            "id": str(original),
+            "label": re.sub(r"\b[a-z]", lambda letter: letter[0].upper(), name),
+            "searchName": original.name,
+            "wallpaper": str(preview if thumbnail else original) if thumbnail or not video else "",
+            "current": media == active,
+            "video": video,
+        }
+    return sorted(rows.values(), key=lambda row: not row["current"])
+
+
+if __name__ == "__main__":
+    print(json.dumps(catalog()))

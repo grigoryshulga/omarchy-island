@@ -106,6 +106,28 @@ shutil.rmtree(Path.home() / ".config/omarchy/themes/new-wave")
 """)
     remove.chmod(0o755)
 
+    backgrounds = staged.parent
+    current_wallpaper = backgrounds / "Aurora Sky.png"
+    current_wallpaper.write_bytes(wallpaper.read_bytes())
+    (state / "current/background").symlink_to(current_wallpaper)
+    video = backgrounds / "City Loop.mp4"
+    video.touch()
+    thumbnail = root / "video-preview.png"
+    thumbnail.write_bytes(wallpaper.read_bytes())
+    user_backgrounds = Path.home() / ".config/omarchy/backgrounds/nord"
+    user_backgrounds.mkdir(parents=True)
+    user_wallpaper = user_backgrounds / "Dunes.png"
+    user_wallpaper.write_bytes(wallpaper.read_bytes())
+    (user_backgrounds / "duplicate.png").symlink_to(current_wallpaper)
+    media = root / "omarchy-menu-images"
+    media.write_text(f"""#!/usr/bin/env python3
+import sys
+assert sys.argv[1:] == {["--lazy-thumbnails", "--print-rows", str(backgrounds), str(user_backgrounds)]!r}
+for source, thumbnail in {[(str(video), str(thumbnail)), (str(current_wallpaper), str(current_wallpaper)), (str(user_wallpaper), str(user_wallpaper)), (str(user_backgrounds / "duplicate.png"), str(current_wallpaper))]!r}:
+    print(source + '\\t' + thumbnail)
+""")
+    media.chmod(0o755)
+
     result = subprocess.run(["qs", "-p", str(root), "--no-color"], env=env,
                             capture_output=True, text=True, timeout=20)
     print(result.stdout, result.stderr)
@@ -114,6 +136,7 @@ shutil.rmtree(Path.home() / ".config/omarchy/themes/new-wave")
     assert (user_themes / "try-again/.git").is_dir()
     assert (user_themes / "try-again/colors.toml").read_text() == 'background = "#141519"\n'
     assert active.read_text() == "nord\n"
+    assert (state / "current/background").resolve() == current_wallpaper
     manage = ["python3", str(project / "plugin/bin/theme-manage"), "remove"]
     linked = user_themes / "linked"
     linked.symlink_to(target, target_is_directory=True)

@@ -183,6 +183,7 @@ BarWidget {
     openOverlay("system",returnFocus)
   }
   function openThemes() {openOverlay("themes")}
+  function openWallpapers() {openOverlay("wallpapers")}
   function openOverlay(name,returnFocus) {
     if (pinned && activeOverlay===name) return
     overlayReturnFocus=returnFocus || null

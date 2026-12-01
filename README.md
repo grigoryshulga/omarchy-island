@@ -221,6 +221,32 @@ For the **Appearance → Theme** menu entry, override its action in `~/.config/o
 }
 ```
 
+### Wallpapers
+
+Run `omarchy-shell island wallpapers` to browse the active theme's wallpapers and its user backgrounds. The horizontal gallery opens on the current wallpaper. Video backgrounds use Omarchy's still previews. Both wallpaper and theme previews have slanted frames and follow the reduced-motion setting.
+
+Search by filename, use **Ctrl+F** to focus search, or browse with arrows, Page Up / Page Down, or a swipe. Use **Apply** beside search or press Enter to switch via Omarchy. Escape clears search or closes the popup.
+
+To use the gallery from Omarchy's wallpaper shortcuts, add this to your Hyprland user bindings:
+
+```lua
+hl.unbind("SUPER + CTRL + SPACE")
+hl.unbind("SUPER + CTRL + W")
+o.bind("SUPER + CTRL + SPACE", "Island wallpapers", "omarchy-shell island wallpapers")
+o.bind("SUPER + CTRL + W", "Island wallpapers", "omarchy-shell island wallpapers")
+```
+
+For the **Appearance → Background** menu entry, add this row to `~/.config/omarchy/extensions/omarchy-menu.jsonc`:
+
+```jsonc
+"appearance.background": {
+  "icon": "",
+  "label": "Background",
+  "aliases": ["background", "wallpaper"],
+  "action": "omarchy-shell island wallpapers"
+}
+```
+
 ### Keyboard
 
 In the pinned popup, **Alt+1** opens the full Controls view inside Overview; **Alt+2–4** opens the main summary, Calendar, or Weather. Calendar and Weather can be disabled and are skipped by wheel and swipe navigation; the remaining shortcuts keep their numbers. There is no tab strip. Click the date or current weather in the main header to open the corresponding page; Back or Escape returns to that header and restores focus. Back or Escape from a panel opened through an Overview favorite returns directly to the summary and restores the favorite focus. When opened from All controls, it returns to that list first. **Tab / Shift+Tab** moves focus; **arrow keys / H J K L** select neighboring controls; **Enter / Space** activates the focused item. Text fields retain normal typing and caret movement. Space also toggles playback in Overview when not handled by a focused control. Escape returns along the same entry route before closing the popup. Dropdowns handle their own selection keys and Escape. Focusing an icon-only button with a tooltip reveals its label after a short delay. Escape dismisses the tooltip.
@@ -254,7 +280,7 @@ Google OAuth/account selection and event editing are not included. [Integration 
 ### IPC
 
 ```text
-omarchy-shell island open|close|toggle|controls|system|themes|timers|calendar|weather|settings|status
+omarchy-shell island open|close|toggle|controls|system|themes|wallpapers|timers|calendar|weather|settings|status
 omarchy-shell notifications probe|toggleDnd|dismissAll
 omarchy-shell island-update refresh|clear
 ```

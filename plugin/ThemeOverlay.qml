@@ -5,14 +5,16 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "ThemePickerModel.js" as Model
+import "Security.js" as Security
 
 Item {
   id: root
-  objectName: "themeOverlay"
+  objectName: wallpaperMode ? "wallpaperOverlay" : "themeOverlay"
   required property var strings
   required property var execute
   property var feedback: null
   property bool interactive: false
+  property bool wallpaperMode: false
   property real maximumHeight: Style.space(640)
 
   property var themes: []
@@ -24,24 +26,29 @@ Item {
   property string preferredTheme: ""
   property string lastEdit: ""
   property string afterRemoval: ""
-  readonly property bool modifying: ThemeLibraryState.busy
-  readonly property string libraryStatus: ThemeLibraryState.status
+  readonly property bool modifying: !wallpaperMode && ThemeLibraryState.busy
+  readonly property string libraryStatus: wallpaperMode ? "" : ThemeLibraryState.status
   readonly property bool operationError: ["invalidTheme", "downloadFailed", "installFailed",
     "removeUnavailable", "removeFailed"].includes(libraryStatus)
   readonly property bool showOperation: modifying || invalidRepository || operationError
   readonly property bool canRetry: !invalidRepository && ["downloadFailed", "installFailed"].includes(libraryStatus)
-  readonly property bool canRemove: interactive && loaded && !showOperation && !!selection && selection.removable
+  readonly property bool canRemove: !wallpaperMode && interactive && loaded && !showOperation
+    && !!selection && selection.removable
   readonly property string operationName: ThemeLibraryState.target
     ? ThemeLibraryState.target.label || ThemeLibraryState.target.id : ""
-  readonly property real preferredWidth: Style.space(500)
+  readonly property real preferredWidth: Style.space(wallpaperMode ? 540 : 500)
   readonly property var selection: gallery.currentIndex < 0 ? null : gallery.model[gallery.currentIndex] || null
 
   signal backRequested()
   signal closeRequested()
 
-  implicitHeight: Math.min(maximumHeight, Style.space(358))
+  implicitHeight: Math.min(maximumHeight, Style.space(wallpaperMode ? 388 : 358))
   LayoutMirroring.enabled: Commons.I18n.rightToLeft
   LayoutMirroring.childrenInherit: true
+
+  function copyFor(key) {
+    return strings.t((wallpaperMode ? "wallpapers." : "themes.") + key)
+  }
 
   function enter() {
     if (!interactive) return
@@ -85,6 +92,7 @@ Item {
   }
 
   function edited(text) {
+    if (wallpaperMode) return
     const inserted = Model.insertedText(lastEdit, text)
     lastEdit = text
     invalidRepository = false
@@ -109,7 +117,7 @@ Item {
   function accept() {
     const theme = selection
     if (!interactive || applying || modifying || removeConfirm.opened) return
-    if (Model.resemblesRepository(search.text)) {
+    if (!wallpaperMode && Model.resemblesRepository(search.text)) {
       invalidRepository = !installFrom(search.text)
       return
     }
@@ -118,8 +126,10 @@ Item {
       return
     }
     if (!loaded || !theme || showOperation) return
+    const target = wallpaperMode ? Security.localImagePath(theme.id) : theme.id
+    if (!target) return
     applying = true
-    if (!theme.current) execute(["omarchy-theme-set", theme.id])
+    if (wallpaperMode || !theme.current) execute([wallpaperMode ? "omarchy-theme-bg-set" : "omarchy-theme-set", target])
     closeRequested()
   }
 
@@ -157,7 +167,7 @@ Item {
 
   onInteractiveChanged: {
     if (interactive) Qt.callLater(enter)
-    else ThemeLibraryState.clear()
+    else if (!wallpaperMode) ThemeLibraryState.clear()
   }
   onLibraryStatusChanged: {
     if (!interactive) return
@@ -166,7 +176,7 @@ Item {
     else if (libraryStatus === "removeUnavailable") reloadThemes(selection ? selection.id : "")
   }
   Component.onCompleted: if (interactive) Qt.callLater(enter)
-  Component.onDestruction: if (interactive) ThemeLibraryState.clear()
+  Component.onDestruction: if (interactive && !wallpaperMode) ThemeLibraryState.clear()
   Keys.onPressed: event => handleKey(event, false)
   Shortcut { sequence: "Ctrl+F"; enabled: root.interactive; onActivated: search.forceActiveFocus() }
   Shortcut {
@@ -186,7 +196,8 @@ Item {
   Process {
     id: reader
     property var result: null
-    command: ["python3", decodeURIComponent(String(Qt.resolvedUrl("bin/theme-catalog")).replace(/^file:\/\//, ""))]
+    command: ["python3", decodeURIComponent(String(Qt.resolvedUrl(root.wallpaperMode
+      ? "bin/wallpaper-catalog" : "bin/theme-catalog")).replace(/^file:\/\//, ""))]
     onStarted: result = null
     stdout: StdioCollector {
       onStreamFinished: {
@@ -201,7 +212,8 @@ Item {
         return
       }
       root.failed = code !== 0 || !Array.isArray(reader.result)
-      root.themes = root.failed ? [] : reader.result
+      const rows = root.failed ? [] : reader.result
+      root.themes = root.wallpaperMode ? rows.filter(row => Security.localImagePath(row.id)) : rows
       root.updateResults(false, root.preferredTheme)
       root.loaded = true
     })
@@ -224,13 +236,13 @@ Item {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         typeRole: "section"
-        text: root.strings.t("themes.title")
+        text: root.copyFor("title")
         Accessible.role: Accessible.Heading
       }
       FeedbackButton {
         id: removeButton
         objectName: "themeRemove"
-        visible: !!root.selection && root.selection.removable
+        visible: !root.wallpaperMode && !!root.selection && root.selection.removable
         enabled: root.canRemove && !removeConfirm.opened
         focusable: true
         compact: true
@@ -248,10 +260,10 @@ Item {
 
       DesignTextField {
         id: search
-        objectName: "themeSearch"
+        objectName: root.wallpaperMode ? "wallpaperSearch" : "themeSearch"
         Layout.fillWidth: true
         Layout.minimumWidth: 0
-        placeholderText: root.strings.t("themes.search")
+        placeholderText: root.copyFor("search")
         Accessible.name: placeholderText
         selectByMouse: true
         readOnly: root.modifying || removeConfirm.opened
@@ -261,7 +273,7 @@ Item {
         Keys.onPressed: event => root.handleKey(event, true)
       }
       FeedbackButton {
-        objectName: "themeApply"
+        objectName: root.wallpaperMode ? "wallpaperApply" : "themeApply"
         focusable: true
         Layout.preferredHeight: search.implicitHeight
         variant: "primary"
@@ -279,7 +291,7 @@ Item {
 
       ListView {
         id: gallery
-        objectName: "themeGallery"
+        objectName: root.wallpaperMode ? "wallpaperGallery" : "themeGallery"
         anchors.fill: parent
         visible: !root.showOperation && !removeConfirm.opened
         clip: true
@@ -295,8 +307,8 @@ Item {
         highlightMoveDuration: Preferences.duration(180)
         cacheBuffer: 0
         model: []
-        readonly property real cardWidth: Math.max(1, Math.min(Style.space(296), width * 0.73))
-        Accessible.name: root.strings.t("themes.title")
+        readonly property real cardWidth: Math.max(1, Math.min(Style.space(root.wallpaperMode ? 370 : 296), width * 0.73))
+        Accessible.name: root.copyFor("title")
         Keys.onPressed: event => root.handleKey(event, false)
         WheelHandler {
           target: null
@@ -316,6 +328,7 @@ Item {
           height: gallery.height
           offsetFromCenter: (x - gallery.contentX + (width - gallery.width) / 2) / (width + gallery.spacing)
           theme: modelData
+          wallpaperMode: root.wallpaperMode
           strings: root.strings
           selected: ListView.isCurrentItem
           onClicked: {
@@ -331,8 +344,8 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
         visible: gallery.count === 0 && !root.showOperation && !removeConfirm.opened
-        text: root.strings.t(!root.loaded ? "themes.loading" : root.failed ? "themes.error"
-          : root.themes.length ? "themes.noMatches" : "themes.empty")
+        text: root.copyFor(!root.loaded ? "loading" : root.failed ? "error"
+          : root.themes.length ? "noMatches" : "empty")
         color: root.failed ? Design.danger : Design.secondaryText
       }
 
@@ -407,7 +420,7 @@ Item {
         compact: true
         focusable: true
         iconText: Commons.I18n.rightToLeft ? "󰅂" : "󰅁"
-        tooltipText: root.strings.t("themes.previous")
+        tooltipText: root.copyFor("previous")
         enabled: gallery.count > 1 && !root.showOperation && !removeConfirm.opened
         feedback: root.feedback
         onClicked: root.move(-1)
@@ -428,7 +441,7 @@ Item {
         compact: true
         focusable: true
         iconText: Commons.I18n.rightToLeft ? "󰅁" : "󰅂"
-        tooltipText: root.strings.t("themes.next")
+        tooltipText: root.copyFor("next")
         enabled: gallery.count > 1 && !root.showOperation && !removeConfirm.opened
         feedback: root.feedback
         onClicked: root.move(1)
