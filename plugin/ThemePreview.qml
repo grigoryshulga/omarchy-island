@@ -19,6 +19,7 @@ Item {
   readonly property real leftCaptionMargin: cover.inset + captionInset * Math.max(0, Math.min(1, offsetFromCenter))
   readonly property real rightCaptionMargin: cover.inset + captionInset * Math.max(0, Math.min(1, -offsetFromCenter))
   readonly property string currentLabel: strings.t(wallpaperMode ? "wallpapers.current" : "themes.current")
+  readonly property var palette: wallpaperMode ? [] : theme.palette
   signal clicked()
 
   // Keep each card the same size as the gallery scrolls through it.
@@ -95,6 +96,48 @@ Item {
             transform: Translate { x: -root.travel * artwork.width * 0.045 }
             Accessible.ignored: true
           }
+
+          Rectangle {
+            visible: swatches.visible
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: -cover.inset
+            anchors.rightMargin: -cover.inset
+            height: Math.min(parent.height, swatches.height + Design.gap.section * 2)
+            gradient: Gradient {
+              GradientStop { position: 0; color: Qt.alpha(Design.opaqueCanvas, 0) }
+              GradientStop { position: 1; color: Qt.alpha(Design.opaqueCanvas, 0.82) }
+            }
+          }
+
+          Row {
+            id: swatches
+            objectName: "themePalette"
+            readonly property real availableWidth: Math.max(0, artwork.width - 2 * cover.inset - Design.gap.medium * 2)
+            readonly property real diameter: Math.max(0, Math.min(Style.space(12),
+              (availableWidth - spacing * (root.palette.length - 1)) / Math.max(1, root.palette.length),
+              artwork.height - anchors.bottomMargin))
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Design.gap.medium
+            spacing: Math.min(Design.gap.tight, availableWidth / Math.max(1, 2 * root.palette.length))
+            visible: root.palette.length > 0 && diameter > 0
+
+            Repeater {
+              model: root.palette
+              Rectangle {
+                required property string modelData
+                objectName: "themeSwatch"
+                width: swatches.diameter
+                height: width
+                radius: width / 2
+                color: modelData
+                border.color: Design.fieldBorder
+                Accessible.name: modelData
+              }
+            }
+          }
         }
 
         Rectangle {
@@ -129,27 +172,6 @@ Item {
         text: "󰄬"
         color: Design.accent
         Accessible.name: root.currentLabel
-      }
-    }
-
-    RowLayout {
-      visible: !root.wallpaperMode
-      Layout.leftMargin: root.leftCaptionMargin
-      Layout.rightMargin: root.rightCaptionMargin
-      Layout.fillWidth: true
-      spacing: Design.gap.micro
-
-      Repeater {
-        model: root.wallpaperMode ? [] : root.theme.palette
-        Rectangle {
-          required property string modelData
-          Layout.fillWidth: true
-          Layout.preferredHeight: Style.space(13)
-          radius: Math.min(Design.controlRadius, height / 2)
-          border.color: Design.fieldBorder
-          color: modelData
-          Accessible.name: modelData
-        }
       }
     }
   }

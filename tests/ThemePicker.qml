@@ -118,6 +118,20 @@ ShellRoot {
       compare(gallery.currentItem.theme.palette[0], "#1a1b26")
       verify(gallery.currentItem.theme.wallpaper.endsWith("wallpaper.png"))
       tryCompare(findChild(gallery.currentItem, "themeWallpaper"), "status", Image.Ready, 500)
+      const preview = gallery.currentItem
+      const frame = findChild(preview, "galleryPreviewFrame")
+      const palette = findChild(preview, "themePalette")
+      const swatches = palette.children.filter(child => child.objectName === "themeSwatch")
+      verify(palette.visible)
+      compare(swatches.length, preview.theme.palette.length)
+      const paletteCenter = palette.mapToItem(preview, palette.width / 2, palette.height / 2)
+      const frameBottom = frame.mapToItem(preview, frame.width / 2, frame.height).y
+      fuzzyCompare(paletteCenter.x, preview.width / 2, 1)
+      verify(paletteCenter.y < frameBottom && frameBottom - paletteCenter.y < palette.height * 2)
+      for (let swatch of swatches) {
+        compare(swatch.height, swatch.width)
+        compare(swatch.radius, swatch.width / 2)
+      }
       keyClick(Qt.Key_Escape)
       compare(search.text, "")
       compare(gallery.count, 4)
@@ -187,6 +201,7 @@ ShellRoot {
       tryCompare(gallery, "count", 3, 1500)
       compare(gallery.currentItem.theme.label, "Aurora Sky")
       verify(gallery.currentItem.theme.current)
+      verify(!findChild(gallery.currentItem, "themePalette").visible)
       checkCenter(gallery)
       checkDeck(gallery)
       compare(search.parent, apply.parent)
