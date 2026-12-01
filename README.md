@@ -199,9 +199,9 @@ To use the gallery from Omarchy's theme shortcuts, add this to your Hyprland use
 
 ```lua
 hl.unbind("SUPER + CTRL + T")
-hl.unbind("SUPER + CTRL + SHIFT + SPACE")
+hl.unbind("SUPER + SHIFT + CTRL + SPACE")
 o.bind("SUPER + CTRL + T", "Island themes", "omarchy-shell island themes")
-o.bind("SUPER + CTRL + SHIFT + SPACE", "Island themes", "omarchy-shell island themes")
+o.bind("SUPER + SHIFT + CTRL + SPACE", "Island themes", "omarchy-shell island themes")
 ```
 
 For the **Appearance → Theme** menu entry, override its action in `~/.config/omarchy/extensions/omarchy-menu.jsonc`:
