@@ -308,7 +308,7 @@ Item {
         cacheBuffer: 0
         model: []
         readonly property real cardWidth: Math.max(1, Math.min(Style.space(root.wallpaperMode ? 414 : 350), width * 0.81))
-        readonly property real cardOverlap: Math.min(Style.space(58), cardWidth * 0.28)
+        readonly property real cardOverlap: Math.min(Style.space(36), cardWidth * 0.22)
         Accessible.name: root.copyFor("title")
         Keys.onPressed: event => root.handleKey(event, false)
         WheelHandler {

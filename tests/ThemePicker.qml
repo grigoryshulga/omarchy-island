@@ -48,6 +48,10 @@ ShellRoot {
       const nextFrame = findChild(next, "galleryPreviewFrame")
       const edge = frontFrame.mapToItem(gallery, frontFrame.width, frontFrame.height / 2)
       const behind = nextFrame.mapToItem(gallery, 0, nextFrame.height / 2)
+      fuzzyCompare(frontFrame.mapToItem(gallery, 0, 0).x,
+        frontFrame.mapToItem(gallery, 0, frontFrame.height).x, 0.1)
+      fuzzyCompare(findChild(front, "galleryPreviewShade").amount, 0, 0.01)
+      verify(findChild(next, "galleryPreviewShade").amount > 0.9)
       verify(edge.x > behind.x, "Adjacent preview frames must overlap")
       verify(front.z > next.z, "The centered preview must be in front")
       mouseClick(gallery, (edge.x + behind.x) / 2, edge.y)
