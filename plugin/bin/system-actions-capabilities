@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+
+# Apply the same availability rules as Omarchy's built-in System menu.
+suspend=false
+hibernate=false
+
+if command -v omarchy-sleep-disabled >/dev/null; then
+  omarchy-sleep-disabled >/dev/null
+  if [[ $? -eq 1 ]]; then
+    if command -v omarchy-toggle-enabled >/dev/null; then
+      omarchy-toggle-enabled suspend-off >/dev/null
+      if [[ $? -eq 1 ]]; then
+        suspend=true
+      fi
+    fi
+    if command -v omarchy-hibernation-available >/dev/null && omarchy-hibernation-available >/dev/null; then
+      hibernate=true
+    fi
+  fi
+fi
+
+printf '{"suspend":%s,"hibernate":%s}\n' "$suspend" "$hibernate"

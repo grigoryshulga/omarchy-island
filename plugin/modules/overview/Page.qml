@@ -27,6 +27,7 @@ Island.ModulePage {
     radialBraille:root.presentation.radialBraille
     onCalendarRequested:root.presentation.openPage(2)
     onWeatherRequested:root.presentation.openPage(3)
+    onSystemRequested:target=>root.presentation.openSystem(target)
     onCloseRequested:root.closeRequested()
     onExpandRequested:root.expandRequested()
     onSettingRequested:(key,value)=>root.settingRequested(key,value)

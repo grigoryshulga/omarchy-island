@@ -34,6 +34,9 @@ IslandContent 1.0 IslandContent.qml
 OverviewDrag 1.0 OverviewDrag.qml
 OverviewEditFrame 1.0 OverviewEditFrame.qml
 IslandPopup 1.0 IslandPopup.qml
+OverlayHost 1.0 OverlayHost.qml
+SystemOverlay 1.0 SystemOverlay.qml
+SystemScene 1.0 SystemScene.qml
 IslandSlider 1.0 IslandSlider.qml
 SliderAccessibility 1.0 SliderAccessibility.qml
 KeyboardLayoutState 1.0 KeyboardLayoutState.qml

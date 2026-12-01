@@ -19,6 +19,7 @@ Item {
   property var bar: null
   property var settings:({})
   property var externalFeedback: null
+  signal systemRequested(Item returnFocus)
   readonly property bool musicHovered: {
     for(var i=0;i<moduleSections.count;i++) {var slot=moduleSections.itemAt(i);if(slot && slot.visible && slot.item && slot.item.interactionHovered) return true}
     return false
@@ -259,6 +260,12 @@ Item {
       weather:root.summaryWeather;strings:root.strings;feedback:root.externalFeedback
       enabled:root.expanded;focusable:enabled;opacity:1
       onClicked:root.weatherRequested()
+    }
+    FeedbackButton {
+      id:systemButton;objectName:"overviewSystem"
+      visible:root.expanded;iconText:"󰐥";compact:true;focusable:true
+      tooltipText:root.strings.t("system.title");feedback:root.externalFeedback
+      onClicked:root.systemRequested(systemButton)
     }
     FeedbackButton {
       id:customizeButton;objectName:"overviewCustomize"

@@ -51,6 +51,7 @@ Item {
   signal settingRequested(string key, var value)
   signal expandRequested()
   signal pageRequested(int index)
+  signal systemRequested(Item returnFocus)
   readonly property real pageProgress: wrapping ? 1 : pager.width>0 && pager.itemAt(enabledPages.indexOf(1)) ? Math.max(0,Math.min(1,Math.abs((pager.contentItem.contentX-pager.itemAt(enabledPages.indexOf(1)).x)/pager.width))) : (selectedPage!==1 ? 1 : 0)
   readonly property real navigationHeight:0
   readonly property real contentTop:0
@@ -246,6 +247,7 @@ Item {
           function openSettings(groupId) {var overview=root.pageObject(1);if(overview) overview.openSettings(groupId)}
           function openPage(index) {root.enterPage(index);root.requestPage(index)}
           function goBack() {root.back()}
+          function openSystem(returnFocus) {root.systemRequested(returnFocus)}
           readonly property var service:root.service
           readonly property var strings:root.strings
           readonly property var bar:root.bar

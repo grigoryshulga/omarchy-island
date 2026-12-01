@@ -183,6 +183,12 @@ Click the time at the start of the Overview header, before the date and weather,
 
 The timer, Pomodoro and stopwatch run independently and survive shell restarts. **Now** opens the running tool. Finished countdowns send a desktop notification.
 
+### System actions
+
+Select the power icon in the Overview header or run `omarchy-shell island system`. Hover over an action or move keyboard focus to preview its animated Braille illustration. The menu uses Omarchy's system commands and shows Sleep and Hibernate when allowed by Omarchy.
+
+Use Tab, the arrow keys, or H/J/K/L to navigate. Enter, Space, or the number beside an action selects it. Log out, Restart, and Shut down ask for confirmation and focus **Cancel** first. Escape cancels confirmation or goes back. Opening via IPC lets Escape close the popup. Bind that command to a shortcut if desired.
+
 ### Keyboard
 
 In the pinned popup, **Alt+1** opens the full Controls view inside Overview; **Alt+2–4** opens the main summary, Calendar, or Weather. Calendar and Weather can be disabled and are skipped by wheel and swipe navigation; the remaining shortcuts keep their numbers. There is no tab strip. Click the date or current weather in the main header to open the corresponding page; Back or Escape returns to that header and restores focus. Back or Escape from a panel opened through an Overview favorite returns directly to the summary and restores the favorite focus. When opened from All controls, it returns to that list first. **Tab / Shift+Tab** moves focus; **arrow keys / H J K L** select neighboring controls; **Enter / Space** activates the focused item. Text fields retain normal typing and caret movement. Space also toggles playback in Overview when not handled by a focused control. Escape returns along the same entry route before closing the popup. Dropdowns handle their own selection keys and Escape. Focusing an icon-only button with a tooltip reveals its label after a short delay. Escape dismisses the tooltip.
@@ -216,7 +222,7 @@ Google OAuth/account selection and event editing are not included. [Integration 
 ### IPC
 
 ```text
-omarchy-shell island open|close|toggle|controls|timers|calendar|weather|settings|status
+omarchy-shell island open|close|toggle|controls|system|timers|calendar|weather|settings|status
 omarchy-shell notifications probe|toggleDnd|dismissAll
 omarchy-shell island-update refresh|clear
 ```

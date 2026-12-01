@@ -76,6 +76,8 @@ BarWidget {
   property int lastOpenedPage:1
   readonly property bool stripNotification: !standalone && !vertical && notificationToast && Settings.get(settings,"notificationStyle")==="bar"
   property bool contentExpanded: false
+  property string activeOverlay: ""
+  property Item overlayReturnFocus: null
   property int selectedPage:1
   readonly property bool controlsMode:selectedPage===1 && previewContent.controls
   readonly property bool calendarMode:selectedPage===2
@@ -138,12 +140,13 @@ BarWidget {
     previewContent.alertKind = alertKind
   }
   function openPage(index) {
+    activeOverlay=""; overlayReturnFocus=null
     if(Settings.pages(settings, !service || !service.weather || service.weather.allowed).indexOf(index)<0) index=1
     selectedPage=index
     contentExpanded=true;pinned=true;hoverOpen=false;alertKind="";lastOpenedPage=index
     activateWeather()
     previewContent.enterPage(index)
-    Qt.callLater(function(){previewContent.forceActiveFocus()})
+    Qt.callLater(function(){if (root.pinned && !root.activeOverlay) previewContent.forceActiveFocus()})
   }
   function open() {openPage(Settings.openingPage(settings,lastOpenedPage))}
   function openOverview() {openPage(1)}
@@ -176,6 +179,18 @@ BarWidget {
     Qt.callLater(function(){if(root.pinned && root.selectedPage===1) previewContent.openDetails(moduleId,target)})
   }
   function openControls() {openModuleDetails("controls")}
+  function openSystem(returnFocus) {
+    if (pinned && activeOverlay==="system") return
+    overlayReturnFocus=returnFocus || null
+    activeOverlay="system"
+    contentExpanded=true; pinned=true; hoverOpen=false; alertKind=""
+  }
+  function dismissOverlay() {
+    var target=overlayReturnFocus
+    if (!target) {close(); return}
+    activeOverlay=""; overlayReturnFocus=null
+    target.forceActiveFocus(Qt.TabFocusReason)
+  }
   function toggleCalendar() { if (pinned && calendarMode) close(true); else openCalendar() }
   function close(suppressHover) {
     // An outside dismissal has already left the hover region; waiting for
@@ -186,7 +201,7 @@ BarWidget {
   }
   function toggle() { pinned ? close(true) : open() }
   function ipcStatus() {
-    return JSON.stringify({pinned:pinned,page:controlsMode ? "controls" : weatherMode ? "weather" : calendarMode ? "calendar" : "inbox",hover:hoverOpen,alert:alertKind,service:!!service,screen:screenName,appearance:preview.entranceStyle || "legacy"})
+    return JSON.stringify({pinned:pinned,page:pinned && activeOverlay ? activeOverlay : controlsMode ? "controls" : weatherMode ? "weather" : calendarMode ? "calendar" : "inbox",hover:hoverOpen,alert:alertKind,service:!!service,screen:screenName,appearance:preview.entranceStyle || "legacy"})
   }
   function openSettings() {
     var overview = previewContent.pageObject(1)
@@ -229,7 +244,7 @@ BarWidget {
     Preferences.values=root.settings
     if(!Settings.get(settings,"hoverPreview") || !Settings.get(settings,"overviewEnabled")) {hoverDelay.stop();hoverOpen=false}
     if(!Settings.get(settings,"trackAlerts")) dismissAlert("media")
-    if(pinned && Settings.pages(settings).indexOf(selectedPage)<0) openControls()
+    if(pinned && !activeOverlay && Settings.pages(settings).indexOf(selectedPage)<0) openControls()
     if(service && service.modules && service.modules.media) service.modules.media.allowedPlayers=Array.isArray(setting("musicApps",null)) ? setting("musicApps",[]) : []
   }
   function updateSetting(key,value) {
@@ -245,14 +260,20 @@ BarWidget {
     Qt.callLater(function(){
       if(!root.hoverOpen && !barHover.hovered) root.nowHover=false
       if(root.hoverOpen) {
-        if(!root.pinned) {root.contentExpanded=false;root.selectedPage=1}
+        if(!root.pinned) {
+          root.activeOverlay=""; root.overlayReturnFocus=null
+          root.contentExpanded=false; root.selectedPage=1
+        }
         root.activateWeather()
       }
       root.syncContentPresentation()
     })
   }
   onPinnedChanged: Qt.callLater(syncContentPresentation)
-  onAlertKindChanged: Qt.callLater(syncContentPresentation)
+  onAlertKindChanged: {
+    if (alertKind && !pinned) {activeOverlay=""; overlayReturnFocus=null}
+    Qt.callLater(syncContentPresentation)
+  }
   onServiceChanged: syncSettings()
   onSettingsChanged: syncSettings()
   onSignatureChanged: {
@@ -346,7 +367,7 @@ BarWidget {
       else triggerPress(button)
     }
     onPressed: button => { if (button === Qt.RightButton) root.cycleClockFormat(); else if (button === Qt.MiddleButton) root.toggleCalendar(); else root.toggle() }
-    onWheelMoved: delta => {if(delta) root.cyclePage(delta<0 ? 1 : -1)}
+    onWheelMoved: delta => {if(delta && !root.activeOverlay) root.cyclePage(delta<0 ? 1 : -1)}
     ArtworkBackground {
       objectName: "islandClockArtwork"
       width: root.vertical ? parent.height : parent.width
@@ -371,7 +392,7 @@ BarWidget {
       y: root.vertical ? Style.space(6) : (parent.height-height)/2
       onActivate:mode=>root.activateIndicator(mode)
       onQuickAction:mode=>root.quickIndicatorAction(mode)
-      onPageRequested:index=>root.openPage(index)
+      onPageRequested:index=>{if (!root.activeOverlay) root.openPage(index)}
       onDetailsRequested:moduleId=>root.openModuleDetails(moduleId)
       onCalendarRequested:root.openCalendar()
       onNowRequested:activity=>root.openNow(activity)
@@ -497,16 +518,22 @@ BarWidget {
     dismissOnRightClick: root.showAlert && !root.pinned && !root.hoverOpen
     frameless: root.notificationToast || bareCard
     bareCard: (root.alertKind==="t3" || root.alertKind==="herdr" || root.alertKind==="media") && !root.pinned && !root.hoverOpen
-    onBackgroundClicked: position => {previewContent.cancelEdits();panelGlow.pulse(Qt.point(position.x+(preview.layoutWidth-preview.drawnWidth)/2,position.y))}
+    onBackgroundClicked: position => {
+      if (!overlayHost.active) previewContent.cancelEdits()
+      panelGlow.pulse(Qt.point(position.x+(preview.layoutWidth-preview.drawnWidth)/2,position.y))
+    }
     onVisibleChanged: if (!visible) Qt.callLater(function(){
-      if(!preview.visible && !preview.open) {root.contentExpanded=false;root.selectedPage=1}
+      if(!preview.visible && !preview.open) {
+        root.activeOverlay=""; root.overlayReturnFocus=null
+        root.contentExpanded=false; root.selectedPage=1
+      }
     })
-    contentWidth: fittedContentWidth(root.adaptiveToast ? root.toastWidth
+    contentWidth: fittedContentWidth(overlayHost.active ? overlayHost.preferredWidth : root.adaptiveToast ? root.toastWidth
       : Style.space(root.contentExpanded ? 480 : root.notificationToast ? 300 : 440))
     contentFade: root.adaptiveToast && animateMorph ? root.toastOpacity : 1
     fitEventContent: frameSuppressed
     fileDragActive: !!root.service && !!root.service.downloadsState && !!root.service.downloadsState.fileDragSource
-    contentHeight: fittedContentHeight(root.previewActivity ? nowPreview.implicitHeight : previewContent.implicitHeight)
+    contentHeight: fittedContentHeight(overlayHost.active ? overlayHost.implicitHeight : root.previewActivity ? nowPreview.implicitHeight : previewContent.implicitHeight)
     ToastWaves {
       id:notificationWaves
       objectName: "islandToastWaves"
@@ -544,12 +571,12 @@ BarWidget {
       height: Math.min(preview.contentHeight,Style.space(root.contentExpanded ? 285 : 175)+previewContent.contentTop)
       reveal: 1-previewContent.pageProgress
       // Let the last dithered dots finish disappearing after the page settles.
-      visible: opacity>0.001 && artworkReveal>0.001 && preview.visible && (!preview.frameSuppressed || previewContent.mediaToast)
+      visible: !overlayHost.active && opacity>0.001 && artworkReveal>0.001 && preview.visible && (!preview.frameSuppressed || previewContent.mediaToast)
       service: root.service
     }
     BrailleSpotlight {
       id: panelGlow
-      surfaceRoot: previewContent
+      surfaceRoot: overlayHost.active ? overlayHost : previewContent
       objectName: "islandPanelSpotlight"
       cornerPower: CornerStyle.roundingPower
       cornerRadius: Corners.effectiveRadius(Style.cornerRadius,cornerPower,width,height)
@@ -583,12 +610,27 @@ BarWidget {
       TapHandler {acceptedButtons:Qt.LeftButton;onTapped:root.openNow(root.previewActivity)}
       TapHandler {acceptedButtons:Qt.RightButton;onTapped:root.close(true)}
     }
+    OverlayHost {
+      id: overlayHost
+      anchors.fill: parent
+      visible: active
+      interactive: root.pinned
+      presenting: preview.paintOpen
+      activeOverlay: root.activeOverlay
+      strings: root.moduleStrings
+      feedback: panelFeedback
+      bleed: preview.padding
+      maximumHeight: previewContent.maximumOverviewHeight
+      execute: root.execute
+      onBackRequested: root.dismissOverlay()
+      onCloseRequested: root.close(true)
+    }
     PopupPages {
-      visible:!root.previewActivity
+      visible:!root.previewActivity && !overlayHost.active
       id: previewContent
       objectName:"islandPopupPages"
       maximumOverviewHeight:Math.max(1,Math.min(Style.space(640),preview.availableHeight-preview.insetTop-preview.insetBottom))
-      keyboardActive:root.pinned && preview.open
+      keyboardActive:root.pinned && preview.open && visible
       settings: root.settings
       onSettingRequested:(key,value)=>root.updateSetting(key,value)
       externalFeedback: panelFeedback
@@ -599,13 +641,14 @@ BarWidget {
       height:Math.min(implicitHeight,parent.height)
       service: root.service; strings: strings; bar: root.bar
       expanded: root.contentExpanded
-      focus: root.pinned
+      focus: keyboardActive
       Keys.onEscapePressed: {if(!previewContent.back()) root.close()}
       Keys.onSpacePressed: event => { if (root.selectedPage===1 && root.service) root.service.media("toggle"); else event.accepted = false }
 
       onExpandRequested: root.openOverview()
       onDismissRequested: root.close()
       onPageRequested:index=>root.openPage(index)
+      onSystemRequested:target=>root.openSystem(target)
     }
   }
   IslandIpc { enabled: root.ipcEnabled; widget: root }
