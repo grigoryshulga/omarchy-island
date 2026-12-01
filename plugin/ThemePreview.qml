@@ -12,13 +12,19 @@ Item {
   property bool wallpaperMode: false
   property bool selected: false
   property real offsetFromCenter: 0
+  property real overlap: 0
   readonly property real travel: Preferences.reduceMotion ? 0 : Math.max(-1, Math.min(1, offsetFromCenter))
   readonly property real depth: 1 - Math.abs(travel)
+  readonly property real captionInset: Math.max(0, overlap - cover.inset * 2)
+  readonly property real leftCaptionMargin: cover.inset + captionInset * Math.max(0, Math.min(1, offsetFromCenter))
+  readonly property real rightCaptionMargin: cover.inset + captionInset * Math.max(0, Math.min(1, -offsetFromCenter))
   readonly property string currentLabel: strings.t(wallpaperMode ? "wallpapers.current" : "themes.current")
   signal clicked()
 
   // Keep each card the same size as the gallery scrolls through it.
   opacity: Preferences.reduceMotion ? (selected ? 1 : 0.58) : 0.58 + 0.42 * depth
+  // Stack cards in visual order while the list moves between selections.
+  z: -Math.abs(offsetFromCenter) + (selected ? 0.001 : 0)
   scale: 0.92 + 0.08 * depth
   transform: Translate { y: Style.space(5) * (1 - root.depth) }
 
@@ -37,6 +43,7 @@ Item {
 
       Rectangle {
         id: artwork
+        objectName: "galleryPreviewFrame"
         x: cover.inset
         width: Math.max(0, cover.width - 2 * cover.inset)
         height: cover.height
@@ -99,8 +106,8 @@ Item {
     }
 
     RowLayout {
-      Layout.leftMargin: cover.inset
-      Layout.rightMargin: cover.inset
+      Layout.leftMargin: root.leftCaptionMargin
+      Layout.rightMargin: root.rightCaptionMargin
       Layout.fillWidth: true
       spacing: Design.gap.tight
 
@@ -127,8 +134,8 @@ Item {
 
     RowLayout {
       visible: !root.wallpaperMode
-      Layout.leftMargin: cover.inset
-      Layout.rightMargin: cover.inset
+      Layout.leftMargin: root.leftCaptionMargin
+      Layout.rightMargin: root.rightCaptionMargin
       Layout.fillWidth: true
       spacing: Design.gap.micro
 
@@ -152,5 +159,8 @@ Item {
   Accessible.selected: selected
   Accessible.onPressAction: clicked()
   HoverHandler { cursorShape: Qt.PointingHandCursor }
-  TapHandler { onTapped: root.clicked() }
+  TapHandler {
+    gesturePolicy: TapHandler.ReleaseWithinBounds
+    onTapped: root.clicked()
+  }
 }

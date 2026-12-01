@@ -36,6 +36,26 @@ ShellRoot {
         return current && Math.abs(current.mapToItem(gallery, current.width / 2, 0).x - gallery.width / 2) < 1
       }, 1000)
     }
+
+    function checkDeck(gallery) {
+      const front = gallery.currentItem
+      tryVerify(() => !!gallery.itemAtIndex(1), 1000)
+      const next = gallery.itemAtIndex(1)
+      const frontFrame = findChild(front, "galleryPreviewFrame")
+      const nextFrame = findChild(next, "galleryPreviewFrame")
+      const edge = frontFrame.mapToItem(gallery, frontFrame.width, frontFrame.height / 2)
+      const behind = nextFrame.mapToItem(gallery, 0, nextFrame.height / 2)
+      verify(edge.x > behind.x, "Adjacent preview frames must overlap")
+      verify(front.z > next.z, "The centered preview must be in front")
+      mouseClick(gallery, (edge.x + behind.x) / 2, edge.y)
+      compare(gallery.currentIndex, 0, "A click on the overlap must select the top card")
+      mouseClick(gallery, (edge.x + gallery.width) / 2, edge.y)
+      compare(gallery.currentIndex, 1, "The exposed part of a neighbor must remain clickable")
+      keyClick(Qt.Key_Home)
+      tryCompare(gallery, "currentIndex", 0)
+      checkCenter(gallery)
+    }
+
     function typeText(text) {
       for (let character of text) keyClick(character === " " ? Qt.Key_Space : character.toUpperCase().charCodeAt(0))
     }
@@ -44,11 +64,11 @@ ShellRoot {
 
     function paste(text, useInsert) {
       const search = item(wallpapers ? "wallpaperSearch" : "themeSearch")
+      search.forceActiveFocus()
       search.text = text
       search.selectAll()
       search.copy()
       search.clear()
-      search.forceActiveFocus()
       if (useInsert) keyClick(Qt.Key_Insert, Qt.ShiftModifier)
       else keyClick(Qt.Key_V, Qt.ControlModifier)
     }
@@ -64,6 +84,8 @@ ShellRoot {
       tryCompare(gallery, "count", 4, 1000)
       compare(gallery.currentItem.theme.id, "nord")
       checkCenter(gallery)
+      checkDeck(gallery)
+      search.forceActiveFocus()
       keyClick(Qt.Key_Down)
       compare(gallery.currentItem.theme.id, "gruvbox-sample")
       checkCenter(gallery)
@@ -166,6 +188,7 @@ ShellRoot {
       compare(gallery.currentItem.theme.label, "Aurora Sky")
       verify(gallery.currentItem.theme.current)
       checkCenter(gallery)
+      checkDeck(gallery)
       compare(search.parent, apply.parent)
       verify(!item("themeRemove").visible)
 

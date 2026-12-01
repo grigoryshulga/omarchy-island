@@ -223,7 +223,7 @@ For the **Appearance → Theme** menu entry, override its action in `~/.config/o
 
 ### Wallpapers
 
-Run `omarchy-shell island wallpapers` to browse the active theme's wallpapers and its user backgrounds. The horizontal gallery opens on the current wallpaper. Video backgrounds use Omarchy's still previews. Both wallpaper and theme previews have slanted frames and follow the reduced-motion setting.
+Run `omarchy-shell island wallpapers` to browse the active theme's wallpapers and its user backgrounds. The horizontal gallery opens on the current wallpaper. Video backgrounds use Omarchy's still previews. Wallpapers and themes appear in overlapping, slanted frames with the centered card in front. Both galleries follow the reduced-motion setting.
 
 Search by filename, use **Ctrl+F** to focus search, or browse with arrows, Page Up / Page Down, or a swipe. Use **Apply** beside search or press Enter to switch via Omarchy. Escape clears search or closes the popup.
 

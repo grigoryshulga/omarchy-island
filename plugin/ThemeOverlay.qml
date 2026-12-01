@@ -297,7 +297,7 @@ Item {
         clip: true
         activeFocusOnTab: count > 0
         orientation: ListView.Horizontal
-        spacing: Design.gap.small
+        spacing: -cardOverlap
         boundsBehavior: Flickable.StopAtBounds
         keyNavigationEnabled: false
         snapMode: ListView.SnapOneItem
@@ -307,7 +307,8 @@ Item {
         highlightMoveDuration: Preferences.duration(180)
         cacheBuffer: 0
         model: []
-        readonly property real cardWidth: Math.max(1, Math.min(Style.space(root.wallpaperMode ? 370 : 296), width * 0.73))
+        readonly property real cardWidth: Math.max(1, Math.min(Style.space(root.wallpaperMode ? 414 : 350), width * 0.81))
+        readonly property real cardOverlap: Math.min(Style.space(58), cardWidth * 0.28)
         Accessible.name: root.copyFor("title")
         Keys.onPressed: event => root.handleKey(event, false)
         WheelHandler {
@@ -326,6 +327,7 @@ Item {
           objectName: "theme-" + theme.id
           width: gallery.cardWidth
           height: gallery.height
+          overlap: gallery.cardOverlap
           offsetFromCenter: (x - gallery.contentX + (width - gallery.width) / 2) / (width + gallery.spacing)
           theme: modelData
           wallpaperMode: root.wallpaperMode
