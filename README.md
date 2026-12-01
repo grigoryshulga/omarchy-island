@@ -223,7 +223,7 @@ For the **Appearance → Theme** menu entry, override its action in `~/.config/o
 
 ### Wallpapers
 
-Run `omarchy-shell island wallpapers` to browse the active theme's wallpapers and its user backgrounds. The horizontal gallery opens on the current wallpaper. Video backgrounds use Omarchy's still previews. Both galleries stack straight-edged cards with the centered image in front. A dithered braille grid shades neighboring images. With reduced motion, the shade changes immediately on selection. The Qt software renderer uses a flat shade.
+Run `omarchy-shell island wallpapers` to browse the active theme's wallpapers and its user backgrounds. The horizontal gallery opens on the current wallpaper. Video backgrounds use Omarchy's still previews. Both galleries stack straight-edged cards with the centered image in front. Images emerge through a diagonal wave of braille dots, and a dithered grid shades neighboring images. With reduced motion, images appear and the shade changes immediately. The Qt software renderer uses a fade and a flat shade.
 
 Search by filename, use **Ctrl+F** to focus search, or browse with arrows, Page Up / Page Down, or a swipe. Use **Apply** beside search or press Enter to switch via Omarchy. Escape clears search or closes the popup.
 

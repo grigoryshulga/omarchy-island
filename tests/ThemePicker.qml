@@ -124,8 +124,10 @@ ShellRoot {
       compare(gallery.currentItem.theme.id, "tokyo-night")
       compare(gallery.currentItem.theme.palette[0], "#1a1b26")
       verify(gallery.currentItem.theme.wallpaper.endsWith("wallpaper.png"))
-      tryCompare(findChild(gallery.currentItem, "themeWallpaper"), "status", Image.Ready, 500)
       const preview = gallery.currentItem
+      const wallpaper = findChild(preview, "themeWallpaper")
+      tryCompare(wallpaper, "status", Image.Ready, 500)
+      compare(wallpaper.revealed, 1, "Reduce Motion must reveal the entire image when it loads")
       const frame = findChild(preview, "galleryPreviewFrame")
       const palette = findChild(preview, "themePalette")
       const title = findChild(preview, "themePreviewTitle")
@@ -150,6 +152,16 @@ ShellRoot {
       const titleEdges = [title.mapToItem(frame, 0, title.height), title.mapToItem(frame, title.width, title.height)]
       verify(titleEdges.every(point => point.x >= 0 && point.x <= frame.width))
       narrow = false
+
+      Island.Preferences.values = {animationsEnabled: true}
+      search.text = "unavailable"
+      tryCompare(gallery, "count", 0)
+      search.text = "night"
+      tryVerify(() => gallery.currentItem?.theme.id === "tokyo-night")
+      const reloaded = findChild(gallery.currentItem, "themeWallpaper")
+      tryVerify(() => reloaded.status === Image.Ready && reloaded.revealed > 0 && reloaded.revealed < 1)
+      tryCompare(reloaded, "revealed", 1)
+
       keyClick(Qt.Key_Escape)
       compare(search.text, "")
       compare(gallery.count, 4)

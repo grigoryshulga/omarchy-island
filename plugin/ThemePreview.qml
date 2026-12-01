@@ -51,17 +51,45 @@ Item {
       Image {
         id: wallpaper
         objectName: root.wallpaperMode ? "wallpaperThumbnail" : "themeWallpaper"
-        property real revealed: status === Image.Ready ? 1 : 0
+        property real revealed: 0
+        readonly property bool ready: status === Image.Ready
+
+        function settleReveal() {
+          appearance.stop()
+          revealed = ready ? 1 : 0
+        }
+
+        function beginReveal() {
+          if (!ready || !visible || Preferences.reduceMotion) {
+            settleReveal()
+            return
+          }
+          appearance.stop()
+          revealed = 0
+          appearance.start()
+        }
+
         anchors.fill: parent
         source: root.wallpaperMode ? Security.localImageUrl(root.theme.wallpaper)
           : root.theme.wallpaper ? Util.fileUrl(root.theme.wallpaper) : ""
         asynchronous: true
         sourceSize: Qt.size(Math.max(1, Math.ceil(width * 2)), 0)
         fillMode: Image.PreserveAspectCrop
-        opacity: Preferences.reduceMotion ? Number(status === Image.Ready) : revealed
-        Behavior on revealed {
-          enabled: !Preferences.reduceMotion
-          NumberAnimation { duration: Preferences.duration(160); easing.type: Easing.OutCubic }
+        opacity: !ready ? 0 : shade.software && !Preferences.reduceMotion ? revealed : 1
+        onReadyChanged: beginReveal()
+        Component.onCompleted: if (ready && !appearance.running) beginReveal()
+        onVisibleChanged: if (!visible) settleReveal()
+        Connections {
+          target: Preferences
+          function onReduceMotionChanged() { if (Preferences.reduceMotion) wallpaper.settleReveal() }
+        }
+        NumberAnimation {
+          id: appearance
+          target: wallpaper
+          property: "revealed"
+          to: 1
+          duration: Preferences.duration(340)
+          easing.type: Easing.InOutSine
         }
         scale: Preferences.reduceMotion ? 1 : 1.10
         transform: Translate { x: -root.travel * artwork.width * 0.045 }
@@ -74,7 +102,8 @@ Item {
         anchors.fill: parent
         readonly property real amount: Preferences.reduceMotion ? (root.selected ? 0 : 1) : Math.abs(root.travel)
         readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
-        visible: amount > 0
+        readonly property real reveal: wallpaper.ready && !Preferences.reduceMotion ? wallpaper.revealed : 1
+        visible: amount > 0 || (!software && reveal < 1)
 
         ShaderEffect {
           anchors.fill: parent
@@ -82,13 +111,15 @@ Item {
           readonly property vector2d size: Qt.vector2d(width, height)
           readonly property real pitch: Math.max(2, Style.space(3))
           readonly property real amount: shade.amount
+          readonly property real reveal: shade.reveal
+          readonly property color veilColor: artwork.color
           vertexShader: Qt.resolvedUrl("shaders/gallery-shade.vert.qsb")
           fragmentShader: Qt.resolvedUrl("shaders/gallery-shade.frag.qsb")
         }
 
         Rectangle {
           anchors.fill: parent
-          visible: shade.software
+          visible: shade.software && shade.amount > 0
           color: Qt.rgba(0, 0, 0, 0.49 * shade.amount)
         }
       }

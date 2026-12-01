@@ -9,6 +9,8 @@ layout(std140, binding = 0) uniform buf {
   vec2 size;
   float pitch;
   float amount;
+  float reveal;
+  vec4 veilColor;
 };
 void main() {
   qt_TexCoord0 = qt_MultiTexCoord0;
