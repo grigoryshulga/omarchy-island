@@ -59,7 +59,7 @@ Item {
 
         Item {
           anchors.fill: parent
-          // Counter-skew the content to keep the wallpaper and dots upright.
+          // Counter-skew the wallpaper, title and swatches.
           transform: Matrix4x4 {
             matrix: Qt.matrix4x4(1, -cover.shear, 0, cover.shear * artwork.height / 2,
                                  0, 1, 0, 0,
@@ -98,43 +98,77 @@ Item {
           }
 
           Rectangle {
-            visible: swatches.visible
+            visible: themeCaption.visible
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.leftMargin: -cover.inset
             anchors.rightMargin: -cover.inset
-            height: Math.min(parent.height, swatches.height + Design.gap.section * 2)
+            height: Math.min(parent.height, themeCaption.height + Design.gap.section * 2)
             gradient: Gradient {
               GradientStop { position: 0; color: Qt.alpha(Design.opaqueCanvas, 0) }
-              GradientStop { position: 1; color: Qt.alpha(Design.opaqueCanvas, 0.82) }
+              GradientStop { position: 0.46; color: Qt.alpha(Design.opaqueCanvas, 0.86) }
+              GradientStop { position: 1; color: Qt.alpha(Design.opaqueCanvas, 0.92) }
             }
           }
 
-          Row {
-            id: swatches
-            objectName: "themePalette"
-            readonly property real availableWidth: Math.max(0, artwork.width - 2 * cover.inset - Design.gap.medium * 2)
-            readonly property real diameter: Math.max(0, Math.min(Style.space(12),
-              (availableWidth - spacing * (root.palette.length - 1)) / Math.max(1, root.palette.length),
-              artwork.height - anchors.bottomMargin))
+          Column {
+            id: themeCaption
+            width: Math.max(0, artwork.width - 2 * (cover.inset + Design.gap.medium))
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Design.gap.medium
-            spacing: Math.min(Design.gap.tight, availableWidth / Math.max(1, 2 * root.palette.length))
-            visible: root.palette.length > 0 && diameter > 0
+            spacing: Design.gap.small
+            visible: !root.wallpaperMode && width > 0
+              && artwork.height >= titleRow.height + anchors.bottomMargin
 
-            Repeater {
-              model: root.palette
-              Rectangle {
-                required property string modelData
-                objectName: "themeSwatch"
-                width: swatches.diameter
-                height: width
-                radius: width / 2
-                color: modelData
-                border.color: Design.fieldBorder
-                Accessible.name: modelData
+            Row {
+              id: titleRow
+              anchors.horizontalCenter: parent.horizontalCenter
+              spacing: Design.gap.tight
+
+              PlainText {
+                objectName: "themePreviewTitle"
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, Math.max(0, themeCaption.width
+                  - (currentMark.visible ? currentMark.implicitWidth + titleRow.spacing : 0)))
+                typeRole: "title"
+                elide: Text.ElideRight
+                text: root.theme.label
+                color: Design.text
+              }
+              PlainText {
+                id: currentMark
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.theme.current
+                text: "󰄬"
+                color: Design.accent
+                Accessible.name: root.currentLabel
+              }
+            }
+
+            Row {
+              id: swatches
+              objectName: "themePalette"
+              readonly property real diameter: Math.max(0, Math.min(Style.space(12),
+                (themeCaption.width - spacing * (root.palette.length - 1)) / Math.max(1, root.palette.length),
+                artwork.height - themeCaption.anchors.bottomMargin - titleRow.height - themeCaption.spacing))
+              anchors.horizontalCenter: parent.horizontalCenter
+              spacing: Math.min(Design.gap.tight, themeCaption.width / Math.max(1, 2 * root.palette.length))
+              visible: root.palette.length > 0 && diameter > 0
+
+              Repeater {
+                model: root.palette
+                Rectangle {
+                  required property string modelData
+                  objectName: "themeSwatch"
+                  width: swatches.diameter
+                  height: width
+                  radius: width / 2
+                  color: modelData
+                  border.color: Design.fieldBorder
+                  Accessible.name: modelData
+                }
               }
             }
           }
@@ -149,13 +183,14 @@ Item {
     }
 
     RowLayout {
+      visible: root.wallpaperMode
       Layout.leftMargin: root.leftCaptionMargin
       Layout.rightMargin: root.rightCaptionMargin
       Layout.fillWidth: true
       spacing: Design.gap.tight
 
       PlainText {
-        visible: root.wallpaperMode && !!root.theme.video
+        visible: !!root.theme.video
         text: "󰕧"
         color: Design.secondaryText
         Accessible.name: root.strings.t("wallpapers.video")

@@ -191,7 +191,7 @@ Use Tab, the arrow keys, or H/J/K/L to navigate. Enter, Space, or the number bes
 
 ### Themes
 
-Run `omarchy-shell island themes` to open the wallpaper and palette gallery. Circular color swatches sit inside the bottom of each theme preview. The active theme appears first, followed by recently used themes. Themes without usage history follow in alphabetical order. Island combines Omarchy's remembered background timestamps with the themes it has seen active.
+Run `omarchy-shell island themes` to open the wallpaper and palette gallery. The theme name sits above its circular color swatches inside each preview. The active theme appears first, followed by recently used themes. Themes without usage history follow in alphabetical order. Island combines Omarchy's remembered background timestamps with the themes it has seen active.
 
 Type a name to filter. **Ctrl+F** returns focus to search. Up and Down browse from the search field. Tab into the gallery for Left and Right. Page Up and Page Down jump five items, and Home and End go to either end of the gallery. Swipe horizontally or click a neighboring preview to select it. Enter or **Apply** changes the desktop theme using Omarchy. Escape clears the search before closing.
 

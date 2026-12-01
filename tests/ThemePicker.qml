@@ -14,6 +14,8 @@ ShellRoot {
     Island.OverlayHost {
       id: host
       anchors.fill: parent
+      anchors.leftMargin: test.narrow ? parent.width * 0.32 : 0
+      anchors.rightMargin: anchors.leftMargin
       strings: translations
       activeOverlay: test.open ? (test.wallpapers ? "wallpapers" : "themes") : ""
       interactive: test.open
@@ -28,6 +30,7 @@ ShellRoot {
     when: false
     property bool open: false
     property bool wallpapers: false
+    property bool narrow: false
     property var commands: []
 
     function checkCenter(gallery) {
@@ -121,8 +124,14 @@ ShellRoot {
       const preview = gallery.currentItem
       const frame = findChild(preview, "galleryPreviewFrame")
       const palette = findChild(preview, "themePalette")
+      const title = findChild(preview, "themePreviewTitle")
       const swatches = palette.children.filter(child => child.objectName === "themeSwatch")
       verify(palette.visible)
+      compare(title.text, "Tokyo Night")
+      verify(title.visible)
+      const titleBottom = title.mapToItem(frame, title.width / 2, title.height).y
+      const paletteTop = palette.mapToItem(frame, palette.width / 2, 0).y
+      verify(titleBottom > 0 && titleBottom < paletteTop && paletteTop < frame.height)
       compare(swatches.length, preview.theme.palette.length)
       const paletteCenter = palette.mapToItem(preview, palette.width / 2, palette.height / 2)
       const frameBottom = frame.mapToItem(preview, frame.width / 2, frame.height).y
@@ -132,6 +141,11 @@ ShellRoot {
         compare(swatch.height, swatch.width)
         compare(swatch.radius, swatch.width / 2)
       }
+      narrow = true
+      tryVerify(() => gallery.width < 200 && title.visible && palette.visible)
+      const titleEdges = [title.mapToItem(frame, 0, title.height), title.mapToItem(frame, title.width, title.height)]
+      verify(titleEdges.every(point => point.x >= 0 && point.x <= frame.width))
+      narrow = false
       keyClick(Qt.Key_Escape)
       compare(search.text, "")
       compare(gallery.count, 4)
@@ -202,6 +216,7 @@ ShellRoot {
       compare(gallery.currentItem.theme.label, "Aurora Sky")
       verify(gallery.currentItem.theme.current)
       verify(!findChild(gallery.currentItem, "themePalette").visible)
+      verify(!findChild(gallery.currentItem, "themePreviewTitle").visible)
       checkCenter(gallery)
       checkDeck(gallery)
       compare(search.parent, apply.parent)
