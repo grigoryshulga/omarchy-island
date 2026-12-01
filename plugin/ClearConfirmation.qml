@@ -9,6 +9,7 @@ ColumnLayout {
   required property string questionKey
   required property Item trigger
   required property Item fallback
+  property string questionArgument: Commons.I18n.formatNumber(targetIds.length)
   property bool permitted: true
   property string requestedTargets: ""
   readonly property string currentTargets: JSON.stringify(targetIds)
@@ -42,7 +43,7 @@ ColumnLayout {
     id: question
     objectName: root.objectName + "Question"
     Layout.fillWidth: true
-    text: root.strings.t(root.questionKey).arg(Commons.I18n.formatNumber(root.targetIds.length))
+    text: root.strings.t(root.questionKey).arg(root.questionArgument)
     wrapMode: Text.Wrap
   }
   RowLayout {

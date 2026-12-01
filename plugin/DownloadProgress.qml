@@ -15,6 +15,10 @@ Canvas {
   onActiveChanged:requestPaint()
   onAccentChanged:requestPaint()
   onTrackColorChanged:requestPaint()
+  Connections {
+    target: Preferences
+    function onReduceMotionChanged() { root.requestPaint() }
+  }
   NumberAnimation on phase {
     from:0;to:1;duration:Preferences.duration(1600);loops:Animation.Infinite
     running:root.active && root.visible && !Preferences.reduceMotion

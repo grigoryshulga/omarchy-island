@@ -159,6 +159,9 @@ def catalog():
             "id": name,
             "label": label(name),
             "current": name == current,
+            "removable": bool(current and name != current and directories[0].is_dir()
+                              and not directories[0].is_symlink() and not directories[1].is_dir()
+                              and not (directories[0] / ".git").is_file()),
             "recent": max(history.get(name, 0), modified(remembered)),
             "palette": palette([NATIVE_STATE / "current/theme", *directories] if name == current else directories),
             "wallpaper": wallpaper(name, [*directories, PACKAGED / "themes" / name], current, remembered),

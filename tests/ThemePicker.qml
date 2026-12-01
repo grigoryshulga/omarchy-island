@@ -39,12 +39,27 @@ ShellRoot {
       for (let character of text) keyClick(character === " " ? Qt.Key_Space : character.toUpperCase().charCodeAt(0))
     }
 
+    function item(name) { return findChild(host, name) }
+
+    function paste(text, useInsert) {
+      const search = item("themeSearch")
+      search.text = text
+      search.selectAll()
+      search.copy()
+      search.clear()
+      search.forceActiveFocus()
+      if (useInsert) keyClick(Qt.Key_Insert, Qt.ShiftModifier)
+      else keyClick(Qt.Key_V, Qt.ControlModifier)
+    }
+
     function test_themes() {
       open = true
       const search = findChild(host, "themeSearch")
       const gallery = findChild(host, "themeGallery")
       const apply = findChild(host, "themeApply")
       tryCompare(search, "activeFocus", true, 500)
+      compare(search.parent, apply.parent)
+      verify(Math.abs(search.y + search.height / 2 - apply.y - apply.height / 2) < 1)
       tryCompare(gallery, "count", 4, 1000)
       compare(gallery.currentItem.theme.id, "nord")
       checkCenter(gallery)
@@ -103,6 +118,90 @@ ShellRoot {
       compare(commands, [["omarchy-theme-set", "tokyo-night"]])
       verify(!open)
     }
+
+    function test_remove() {
+      open = true
+      tryVerify(() => item("themeSearch")?.activeFocus && item("themeGallery")?.count === 6, 1500)
+      verify(!item("themeRemove").visible, "The active theme must be protected")
+      typeText("new wave")
+      tryVerify(() => item("themeGallery")?.currentItem?.theme.id === "new-wave", 500)
+      verify(item("themeRemove").enabled)
+      keyClick(Qt.Key_Escape)
+      compare(item("themeGallery").currentItem.theme.id, "new-wave")
+      keyClick(Qt.Key_Delete, Qt.AltModifier)
+      tryCompare(item("themeRemoveConfirmCancel"), "activeFocus", true, 500)
+      verify(item("themeRemoveConfirmQuestion").text.includes("New Wave"))
+      verify(!item("themeApply").enabled)
+      keyClick(Qt.Key_Return)
+      verify(!item("themeRemoveConfirm").visible)
+      compare(Island.ThemeLibraryState.status, "")
+
+      item("themeGallery").forceActiveFocus()
+      keyClick(Qt.Key_Delete)
+      tryCompare(item("themeRemoveConfirmCancel"), "activeFocus", true, 500)
+      keyClick(Qt.Key_Escape)
+      verify(!item("themeRemoveConfirm").visible)
+      keyClick(Qt.Key_Delete, Qt.AltModifier)
+      tryCompare(item("themeRemoveConfirmCancel"), "activeFocus", true, 500)
+      keyClick(Qt.Key_Tab)
+      verify(item("themeRemoveConfirmDelete").activeFocus)
+      keyClick(Qt.Key_Return)
+      tryCompare(Island.ThemeLibraryState, "status", "removed", 2000)
+      tryCompare(item("themeGallery"), "count", 5, 1000)
+      verify(item("themeGallery").currentItem.theme.id !== "new-wave")
+      keyClick(Qt.Key_Escape)
+      verify(!open)
+      compare(commands.length, 1)
+    }
+
+    function test_install() {
+      Island.Preferences.values = {animationsEnabled: true}
+      open = true
+      tryVerify(() => item("themeSearch")?.activeFocus && item("themeGallery")?.count === 4, 1500)
+      paste("https://github.com/owner/omarchy-new-wave-theme.git")
+      tryCompare(Island.ThemeLibraryState, "busy", true, 500)
+      tryVerify(() => item("themeInstallProgress").visible && item("themeInstallProgress").phase > 0, 500)
+      verify(!item("themeApply").enabled)
+      keyClick(Qt.Key_Escape)
+      verify(!open)
+      verify(Island.ThemeLibraryState.busy)
+
+      open = true
+      tryVerify(() => item("themeSearch")?.activeFocus && item("themeInstallProgress")?.visible, 500)
+      Island.Preferences.values = {animationsEnabled: false}
+      tryCompare(Island.ThemeLibraryState, "status", "installed", 2500)
+      tryVerify(() => item("themeGallery")?.currentItem?.theme.id === "new-wave", 1000)
+      verify(item("themeApply").enabled)
+      compare(commands.length, 1, "Installation applied a theme to the desktop")
+      keyClick(Qt.Key_Escape)
+      verify(!open)
+      compare(Island.ThemeLibraryState.status, "")
+
+      open = true
+      tryVerify(() => item("themeSearch")?.activeFocus && item("themeGallery")?.count === 5, 1500)
+      paste("https://github.com/another/omarchy-new-wave-theme", true)
+      tryCompare(Island.ThemeLibraryState, "status", "exists", 1000)
+      tryVerify(() => item("themeGallery")?.currentItem?.theme.id === "new-wave", 1000)
+      paste("https://github.com/owner/not-a-theme")
+      tryCompare(Island.ThemeLibraryState, "status", "invalidTheme", 2500)
+      verify(item("themeInstallMessage").visible)
+      paste("https://github.com/owner/external-link")
+      tryCompare(Island.ThemeLibraryState, "status", "invalidTheme", 2500)
+      paste("https://github.com/owner/try-again")
+      tryCompare(Island.ThemeLibraryState, "status", "downloadFailed", 1500)
+      tryVerify(() => item("themeInstallRetry").visible, 500)
+      keyClick(Qt.Key_Return)
+      tryCompare(Island.ThemeLibraryState, "status", "installed", 2500)
+      tryVerify(() => item("themeGallery")?.currentItem?.theme.id === "try-again", 1000)
+      paste("file:///tmp/theme")
+      verify(item("themeInstallMessage").visible)
+      compare(Island.ThemeLibraryState.status, "")
+      compare(commands.length, 1)
+      keyClick(Qt.Key_Escape)
+      verify(open)
+      keyClick(Qt.Key_Escape)
+      verify(!open)
+    }
   }
 
   Timer {
@@ -111,6 +210,8 @@ ShellRoot {
     onTriggered: {
       try {
         test.test_themes()
+        test.test_install()
+        test.test_remove()
         console.log("THEME_PICKER_PASS")
       } catch (error) {
         console.log("THEME_PICKER_FAIL", error, error.stack)

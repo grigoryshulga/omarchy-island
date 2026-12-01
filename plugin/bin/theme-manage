@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Manage user theme checkouts without changing Omarchy's active theme."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+INVALID_THEME = 2
+EXISTS = 3
+DOWNLOAD_FAILED = 4
+INSTALL_FAILED = 5
+UNAVAILABLE = 6
+REMOVE_FAILED = 7
+THEMES = Path.home() / ".config/omarchy/themes"
+STOCK = Path(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy") / "themes"
+CURRENT = Path.home() / ".local/state/omarchy/current/theme.name"
+
+
+def palette(path):
+    if path.is_symlink():
+        return {}
+    try:
+        with path.open("rb") as source:
+            data = source.read(65537)
+            return tomllib.loads(data.decode("utf-8")) if len(data) <= 65536 else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def has_colors(tree):
+    colors = palette(tree / "colors.toml")
+    if colors:
+        return any(isinstance(colors.get(key), str) for key in ("background", "foreground", "accent"))
+    alacritty = palette(tree / "alacritty.toml").get("colors")
+    return isinstance(alacritty, dict) and isinstance(alacritty.get("primary"), dict)
+
+
+def external_links(tree):
+    for root, dirs, files in os.walk(tree):
+        if Path(root) == tree and ".git" in dirs:
+            dirs.remove(".git")
+        for name in (*dirs, *files):
+            entry = Path(root) / name
+            if entry.is_symlink():
+                try:
+                    if not entry.resolve().is_relative_to(tree):
+                        return True
+                except (OSError, RuntimeError):
+                    return True
+    return False
+
+
+def install(url, name):
+    target = THEMES / name
+    if os.path.lexists(target) or (STOCK / name).is_dir():
+        return EXISTS
+    THEMES.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".island-install-", dir=THEMES.resolve()) as folder:
+        tree = Path(folder) / "checkout"
+        # A pasted URL is an anonymous HTTPS fetch. Ignore local git URL
+        # rewrites, credential helpers, checkout filters, and hook templates.
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith("GIT_") and key != "SSH_ASKPASS"}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", GIT_TERMINAL_PROMPT="0",
+                   GIT_CEILING_DIRECTORIES=str(tree.parent.parent))
+        clone = [
+            "timeout", "--kill-after=5", "150", "git",
+            "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
+            "-c", "http.followRedirects=false", "-c", "core.hooksPath=/dev/null",
+            "clone", "--depth=1", "--template=", "--", url, str(tree),
+        ]
+        if run(clone, env=env, cwd=tree.parent) != 0:
+            return DOWNLOAD_FAILED
+        if not (tree / ".git").is_dir() or not has_colors(tree) or external_links(tree):
+            return INVALID_THEME
+        # Keep .git so native Omarchy applies its downloaded-theme policy.
+        if run(["mv", "--no-clobber", "--no-target-directory", "--", str(tree), str(target)]) != 0:
+            return EXISTS if os.path.lexists(target) else INSTALL_FAILED
+        return EXISTS if tree.exists() else 0
+
+
+def remove(name):
+    if not name or name.startswith(".") or "/" in name or not name.isprintable():
+        return UNAVAILABLE
+    target = THEMES / name
+    current = CURRENT.read_text(encoding="utf-8").strip()
+    if (name == current or (STOCK / name).is_dir() or target.is_symlink()
+            or not target.is_dir() or (target / ".git").is_file()):
+        return UNAVAILABLE
+    if run(["omarchy-theme-remove", name]) != 0 or os.path.lexists(target):
+        return REMOVE_FAILED
+    return 0
+
+
+def run(command, *, env=None, cwd=None):
+    return subprocess.run(command, env=env, cwd=cwd, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if len(args) == 2 and args[0] == "remove":
+        try:
+            sys.exit(remove(args[1]))
+        except (OSError, UnicodeError):
+            sys.exit(REMOVE_FAILED)
+    if (len(args) != 3 or args[0] != "install" or not args[1].startswith("https://")
+            or not re.fullmatch(r"[a-z0-9_][a-z0-9._+-]{0,127}", args[2])):
+        sys.exit(INVALID_THEME)
+    try:
+        sys.exit(install(*args[1:]))
+    except OSError:
+        sys.exit(INSTALL_FAILED)

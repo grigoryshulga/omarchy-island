@@ -22,6 +22,9 @@ with tempfile.TemporaryDirectory(prefix="island-themes-") as temporary:
     cli.write_text("""#!/bin/sh
 [ "$1" = "--folders" ] || exit 2
 printf '%s\n' 'catppuccin' 'gruvbox-sample' 'nord' 'Tokyo Night' '../bad'
+for theme in "$HOME"/.config/omarchy/themes/*; do
+    [ ! -d "$theme" ] || basename "$theme"
+done
 """)
     cli.chmod(0o755)
     for slug in ("catppuccin", "gruvbox-sample", "nord", "tokyo-night"):
@@ -64,7 +67,59 @@ printf '%s\n' 'catppuccin' 'gruvbox-sample' 'nord' 'Tokyo Night' '../bad'
     stamp = active.stat().st_mtime_ns + 1_000_000_000
     os.utime(state / "theme-backgrounds/gruvbox-sample", ns=(stamp, stamp))
 
+    fake_git = root / "git"
+    fake_git.write_text("""#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+import time
+
+args = sys.argv[1:]
+assert os.environ['GIT_TERMINAL_PROMPT'] == '0'
+assert os.environ['GIT_CONFIG_GLOBAL'] == '/dev/null'
+assert 'protocol.https.allow=always' in args and 'protocol.allow=never' in args
+assert 'core.hooksPath=/dev/null' in args and 'http.followRedirects=false' in args
+assert args[-3] == '--'
+url, target = args[-2], Path(args[-1])
+assert target.name == 'checkout' and target.parent.name.startswith('.island-install-')
+marker = Path(os.environ['TMPDIR']) / 'tried-download'
+if url.endswith('/try-again') and not marker.exists():
+    marker.touch()
+    sys.exit(1)
+time.sleep(0.85)
+(target / '.git').mkdir(parents=True)
+if url.endswith('/not-a-theme'):
+    sys.exit(0)
+(target / 'colors.toml').write_text('background = "#141519"\\n')
+if url.endswith('/external-link'):
+    (target / 'preview.png').symlink_to('/dev/zero')
+""")
+    fake_git.chmod(0o755)
+    user_themes = Path.home() / ".config/omarchy/themes"
+    remove = root / "omarchy-theme-remove"
+    remove.write_text("""#!/usr/bin/env python3
+from pathlib import Path
+import shutil
+import sys
+assert sys.argv[1:] == ["new-wave"]
+shutil.rmtree(Path.home() / ".config/omarchy/themes/new-wave")
+""")
+    remove.chmod(0o755)
+
     result = subprocess.run(["qs", "-p", str(root), "--no-color"], env=env,
-                            capture_output=True, text=True, timeout=12)
+                            capture_output=True, text=True, timeout=20)
     print(result.stdout, result.stderr)
     assert_qml_pass(result, "THEME_PICKER_PASS")
+    assert sorted(path.name for path in user_themes.iterdir()) == ["try-again"]
+    assert (user_themes / "try-again/.git").is_dir()
+    assert (user_themes / "try-again/colors.toml").read_text() == 'background = "#141519"\n'
+    assert active.read_text() == "nord\n"
+    manage = ["python3", str(project / "plugin/bin/theme-manage"), "remove"]
+    linked = user_themes / "linked"
+    linked.symlink_to(target, target_is_directory=True)
+    worktree = user_themes / "worktree"
+    worktree.mkdir()
+    (worktree / ".git").write_text("gitdir: /tmp/fake\n")
+    for blocked in ("nord", "linked", "worktree", ".."):
+        result = subprocess.run([*manage, blocked], env=env, check=False)
+        assert result.returncode == 6, blocked

@@ -21,6 +21,27 @@ assert.equal(Detect.codes('Build 427 passed').length,0);
 assert.equal(Detect.codes('Login: AB12-CD34')[0],'AB12-CD34');
 assert.equal(Security.safeHttpUrl('javascript:alert(1)'), '');
 assert.equal(Security.safeHttpUrl('https://example.com/path'), 'https://example.com/path');
+for (const [url, id] of [
+ ['https://github.com/Example/Omarchy-Deep-Sea-theme.git/', 'deep-sea'],
+ ['  https://gitlab.com/group/subgroup/sunset-theme  ', 'sunset'],
+ ['https://codeberg.org/author/retro.plus', 'retro.plus'],
+]) {
+ const repository = Security.themeRepository(url);
+ assert.equal(repository.id, id, url);
+ assert.equal(repository.url, url.trim().replace(/\/$/, ''), url);
+}
+for (const url of [
+ 'https://github.com/author/omarchy-theme/tree/main',
+ 'https://github.com/author/theme?query=secret',
+ 'https://token@github.com/author/theme',
+ 'https://github.com/author/..',
+ 'https://gitlab.com/group/theme/-/tree/main',
+ 'https://github.com/author/%2e%2e',
+ 'https://github.com/author/a && touch something',
+ 'http://github.com/author/theme',
+ 'file:///tmp/theme',
+ 'git@github.com:author/theme.git',
+]) assert.equal(Security.themeRepository(url), null, url);
 for(const text of ['Your code: 482913','Код AB12-CD34','482913']) {
  const row=Store.normalise({key:'test',summary:text,body:'secret'});
  const persisted=JSON.stringify(Store.closedEntry(row,'closed',Date.now()/1000));

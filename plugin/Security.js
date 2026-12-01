@@ -158,3 +158,15 @@ function calendarUrl(raw) {
   if(authority.indexOf(":")>=0 && !/:443$/.test(authority)) return ""
   return safe.replace(/^(https:\/\/[^/:]+):443/,"$1")
 }
+
+function themeRepository(raw) {
+  var safe = typeof raw === "string" ? safeHttpUrl(raw.trim()) : ""
+  var match = safe.match(/^https:\/\/([^/:]+)(?::443)?((?:\/[a-z0-9_][a-z0-9._+-]*){2,})\/?$/i)
+  if (!match) return null
+  var parts = match[2].slice(1).split("/")
+  if (/^(github\.com|codeberg\.org)$/.test(match[1]) && parts.length !== 2) return null
+  var repoName = parts[parts.length - 1].replace(/\.git$/i, "")
+  var id = repoName.toLowerCase().replace(/^omarchy-/, "").replace(/-theme$/, "")
+  if (!/^[a-z0-9_][a-z0-9._+-]{0,127}$/.test(id)) return null
+  return {url: "https://" + match[1] + match[2], id: id}
+}

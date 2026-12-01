@@ -193,7 +193,11 @@ Use Tab, the arrow keys, or H/J/K/L to navigate. Enter, Space, or the number bes
 
 Run `omarchy-shell island themes` to open the wallpaper and palette gallery. The active theme appears first, followed by recently used themes. Themes without usage history follow in alphabetical order. Island combines Omarchy's remembered background timestamps with the themes it has seen active.
 
-Type a name to filter. Up and Down browse from the search field. Tab into the gallery for Left and Right. Page Up and Page Down jump five items, and Home and End go to either end of the gallery. Swipe horizontally or click a neighboring preview to select it. Enter or **Apply** changes the desktop theme using Omarchy. Escape clears the search before closing.
+Type a name to filter. **Ctrl+F** returns focus to search. Up and Down browse from the search field. Tab into the gallery for Left and Right. Page Up and Page Down jump five items, and Home and End go to either end of the gallery. Swipe horizontally or click a neighboring preview to select it. Enter or **Apply** changes the desktop theme using Omarchy. Escape clears the search before closing.
+
+Paste a public HTTPS Git repository URL into the search field with **Ctrl+V** or **Shift+Insert** to start installing an Omarchy theme. The gallery shows download activity and selects the installed theme when it finishes. You can close the gallery while it installs. Use **Apply** beside search or press Enter to switch to the installed theme. If the name already exists, Island selects the existing theme. Enter also retries a failed download.
+
+To remove a user theme, select it and use the trash button, **Delete** in the gallery, or **Alt+Delete** from search. The prompt focuses **Cancel**. Press Tab to reach **Delete**, then Enter to confirm, or Escape to cancel. Choose another theme before removing the active one. Built-in themes and linked working copies are protected.
 
 To use the gallery from Omarchy's theme shortcuts, add this to your Hyprland user bindings:
 

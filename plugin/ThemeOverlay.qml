@@ -19,6 +19,20 @@ Item {
   property bool loaded: false
   property bool failed: false
   property bool applying: false
+  property bool invalidRepository: false
+  property bool refreshQueued: false
+  property string preferredTheme: ""
+  property string lastEdit: ""
+  property string afterRemoval: ""
+  readonly property bool modifying: ThemeLibraryState.busy
+  readonly property string libraryStatus: ThemeLibraryState.status
+  readonly property bool operationError: ["invalidTheme", "downloadFailed", "installFailed",
+    "removeUnavailable", "removeFailed"].includes(libraryStatus)
+  readonly property bool showOperation: modifying || invalidRepository || operationError
+  readonly property bool canRetry: !invalidRepository && ["downloadFailed", "installFailed"].includes(libraryStatus)
+  readonly property bool canRemove: interactive && loaded && !showOperation && !!selection && selection.removable
+  readonly property string operationName: ThemeLibraryState.target
+    ? ThemeLibraryState.target.label || ThemeLibraryState.target.id : ""
   readonly property real preferredWidth: Style.space(500)
   readonly property var selection: gallery.currentIndex < 0 ? null : gallery.model[gallery.currentIndex] || null
 
@@ -35,18 +49,49 @@ Item {
     loaded = false
     failed = false
     themes = []
-    search.text = ""
+    invalidRepository = false
+    clearQuery()
     updateResults(false)
-    reader.running = true
+    reloadThemes(libraryStatus === "installed" || libraryStatus === "exists" ? operationName : "")
     search.forceActiveFocus(Qt.TabFocusReason)
   }
 
-  function updateResults(preserve) {
-    const id = preserve && selection ? selection.id : ""
+  function reloadThemes(id) {
+    preferredTheme = id
+    loaded = false
+    if (reader.running) refreshQueued = true
+    else reader.running = true
+  }
+
+  function updateResults(preserve, preferred) {
+    const id = preferred || (preserve && selection ? selection.id : "")
     const matches = Model.filter(themes, search.text)
     gallery.model = matches
     gallery.currentIndex = matches.length ? Math.max(0, matches.findIndex(theme => theme.id === id)) : -1
     if (gallery.count) gallery.positionViewAtIndex(gallery.currentIndex, ListView.Center)
+  }
+
+  function clearQuery() {
+    search.clear()
+    lastEdit = search.text
+  }
+
+  function installFrom(raw) {
+    if (!ThemeLibraryState.install(raw)) return false
+    invalidRepository = false
+    clearQuery()
+    search.forceActiveFocus(Qt.TabFocusReason)
+    return true
+  }
+
+  function edited(text) {
+    const inserted = Model.insertedText(lastEdit, text)
+    lastEdit = text
+    invalidRepository = false
+    ThemeLibraryState.clear()
+    if (inserted.length > 1 && Model.resemblesRepository(text)) {
+      invalidRepository = !installFrom(text)
+    }
   }
 
   function move(amount) {
@@ -56,22 +101,33 @@ Item {
   }
 
   function select(index) {
-    if (!gallery.count) return
+    if (!gallery.count || showOperation || removeConfirm.opened) return
     gallery.currentIndex = Math.max(0, Math.min(gallery.count - 1, index))
     if (Preferences.reduceMotion) gallery.positionViewAtIndex(gallery.currentIndex, ListView.Center)
   }
 
   function accept() {
     const theme = selection
-    if (!interactive || applying || !theme) return
+    if (!interactive || applying || modifying || removeConfirm.opened) return
+    if (Model.resemblesRepository(search.text)) {
+      invalidRepository = !installFrom(search.text)
+      return
+    }
+    if (canRetry) {
+      installFrom(ThemeLibraryState.target.url)
+      return
+    }
+    if (!loaded || !theme || showOperation) return
     applying = true
     if (!theme.current) execute(["omarchy-theme-set", theme.id])
     closeRequested()
   }
 
   function back() {
+    if (removeConfirm.cancel(true)) return
     if (search.text) {
-      search.clear()
+      invalidRepository = false
+      clearQuery()
       search.forceActiveFocus(Qt.TabFocusReason)
     } else {
       backRequested()
@@ -80,6 +136,7 @@ Item {
 
   function handleKey(event, editing) {
     if (event.modifiers & (Qt.AltModifier | Qt.ControlModifier | Qt.MetaModifier)) return
+    if (removeConfirm.opened && event.key !== Qt.Key_Escape) return
     switch (event.key) {
     case Qt.Key_Up: move(-1); break
     case Qt.Key_Down: move(1); break
@@ -89,6 +146,7 @@ Item {
     case Qt.Key_Right: if (editing) return; move(Commons.I18n.rightToLeft ? -1 : 1); break
     case Qt.Key_Home: if (editing) return; select(0); break
     case Qt.Key_End: if (editing) return; select(gallery.count - 1); break
+    case Qt.Key_Delete: if (editing || !canRemove) return; removeConfirm.ask(); break
     case Qt.Key_Return:
     case Qt.Key_Enter: if (!event.isAutoRepeat) accept(); break
     case Qt.Key_Escape: back(); break
@@ -97,10 +155,25 @@ Item {
     event.accepted = true
   }
 
-  onInteractiveChanged: if (interactive) Qt.callLater(enter)
+  onInteractiveChanged: {
+    if (interactive) Qt.callLater(enter)
+    else ThemeLibraryState.clear()
+  }
+  onLibraryStatusChanged: {
+    if (!interactive) return
+    if (libraryStatus === "installed" || libraryStatus === "exists") reloadThemes(operationName)
+    else if (libraryStatus === "removed") reloadThemes(afterRemoval)
+    else if (libraryStatus === "removeUnavailable") reloadThemes(selection ? selection.id : "")
+  }
   Component.onCompleted: if (interactive) Qt.callLater(enter)
+  Component.onDestruction: if (interactive) ThemeLibraryState.clear()
   Keys.onPressed: event => handleKey(event, false)
   Shortcut { sequence: "Ctrl+F"; enabled: root.interactive; onActivated: search.forceActiveFocus() }
+  Shortcut {
+    sequence: "Alt+Delete"
+    enabled: root.canRemove && !removeConfirm.opened
+    onActivated: removeConfirm.ask()
+  }
   Connections {
     target: Preferences
     function onReduceMotionChanged() {
@@ -122,10 +195,15 @@ Item {
     }
     onExited: code => Qt.callLater(function() {
       if (!root.interactive) return
+      if (root.refreshQueued) {
+        root.refreshQueued = false
+        reader.running = true
+        return
+      }
       root.failed = code !== 0 || !Array.isArray(reader.result)
       root.themes = root.failed ? [] : reader.result
+      root.updateResults(false, root.preferredTheme)
       root.loaded = true
-      root.updateResults(false)
     })
   }
 
@@ -150,26 +228,48 @@ Item {
         Accessible.role: Accessible.Heading
       }
       FeedbackButton {
-        objectName: "themeApply"
+        id: removeButton
+        objectName: "themeRemove"
+        visible: !!root.selection && root.selection.removable
+        enabled: root.canRemove && !removeConfirm.opened
         focusable: true
         compact: true
+        iconText: "󰆴"
+        foreground: Design.danger
+        tooltipText: root.strings.t("themes.remove")
+        feedback: root.feedback
+        onClicked: removeConfirm.ask()
+      }
+    }
+
+    RowLayout {
+      Layout.fillWidth: true
+      spacing: Design.gap.small
+
+      DesignTextField {
+        id: search
+        objectName: "themeSearch"
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        placeholderText: root.strings.t("themes.search")
+        Accessible.name: placeholderText
+        selectByMouse: true
+        readOnly: root.modifying || removeConfirm.opened
+        invalid: root.invalidRepository
+        onTextChanged: root.updateResults(true)
+        onTextEdited: root.edited(text)
+        Keys.onPressed: event => root.handleKey(event, true)
+      }
+      FeedbackButton {
+        objectName: "themeApply"
+        focusable: true
+        Layout.preferredHeight: search.implicitHeight
         variant: "primary"
-        enabled: !!root.selection
+        enabled: root.loaded && !!root.selection && !root.showOperation && !removeConfirm.opened
         text: root.strings.t("themes.apply")
         feedback: root.feedback
         onClicked: root.accept()
       }
-    }
-
-    DesignTextField {
-      id: search
-      objectName: "themeSearch"
-      Layout.fillWidth: true
-      placeholderText: root.strings.t("themes.search")
-      Accessible.name: placeholderText
-      selectByMouse: true
-      onTextChanged: root.updateResults(true)
-      Keys.onPressed: event => root.handleKey(event, true)
     }
 
     Item {
@@ -181,6 +281,7 @@ Item {
         id: gallery
         objectName: "themeGallery"
         anchors.fill: parent
+        visible: !root.showOperation && !removeConfirm.opened
         clip: true
         activeFocusOnTab: count > 0
         orientation: ListView.Horizontal
@@ -229,10 +330,71 @@ Item {
         width: parent.width
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
-        visible: gallery.count === 0
+        visible: gallery.count === 0 && !root.showOperation && !removeConfirm.opened
         text: root.strings.t(!root.loaded ? "themes.loading" : root.failed ? "themes.error"
           : root.themes.length ? "themes.noMatches" : "themes.empty")
         color: root.failed ? Design.danger : Design.secondaryText
+      }
+
+      ClearConfirmation {
+        id: removeConfirm
+        objectName: "themeRemoveConfirm"
+        anchors.centerIn: parent
+        width: Math.min(parent.width, Style.space(330))
+        strings: root.strings
+        trigger: removeButton
+        fallback: search
+        targetIds: root.canRemove ? [root.selection.id] : []
+        permitted: root.canRemove
+        questionKey: "themes.removeQuestion"
+        questionArgument: root.selection ? root.selection.label : ""
+        onConfirmed: {
+          const adjacent = gallery.model[gallery.currentIndex - 1] || gallery.model[gallery.currentIndex + 1]
+          root.afterRemoval = adjacent ? adjacent.id : ""
+          ThemeLibraryState.remove(root.selection)
+        }
+      }
+
+      ColumnLayout {
+        objectName: "themeInstallPanel"
+        anchors.centerIn: parent
+        width: Math.min(parent.width, Style.space(330))
+        spacing: Design.gap.medium
+        visible: root.showOperation
+
+        PlainText {
+          objectName: "themeInstallMessage"
+          Layout.fillWidth: true
+          typeRole: "title"
+          horizontalAlignment: Text.AlignHCenter
+          wrapMode: Text.Wrap
+          color: root.modifying ? Design.text : Design.danger
+          text: {
+            const status = root.libraryStatus
+            if (status === "installing" || status === "removing") return root.strings.t("themes." + status).arg(root.operationName)
+            if (root.invalidRepository) return root.strings.t("themes.invalidRepository")
+            return root.operationError ? root.strings.t("themes.result." + status) : ""
+          }
+          Accessible.role: Accessible.StaticText
+        }
+        DownloadProgress {
+          objectName: "themeInstallProgress"
+          Layout.fillWidth: true
+          Layout.maximumWidth: Style.space(244)
+          Layout.alignment: Qt.AlignHCenter
+          visible: root.modifying
+          active: visible && root.interactive
+        }
+        FeedbackButton {
+          objectName: "themeInstallRetry"
+          visible: root.canRetry
+          Layout.alignment: Qt.AlignHCenter
+          compact: true
+          focusable: true
+          feedback: root.feedback
+          text: root.strings.t("themes.retry")
+          onClicked: if (ThemeLibraryState.target) root.installFrom(ThemeLibraryState.target.url)
+        }
       }
     }
 
@@ -246,7 +408,7 @@ Item {
         focusable: true
         iconText: Commons.I18n.rightToLeft ? "󰅂" : "󰅁"
         tooltipText: root.strings.t("themes.previous")
-        enabled: gallery.count > 1
+        enabled: gallery.count > 1 && !root.showOperation && !removeConfirm.opened
         feedback: root.feedback
         onClicked: root.move(-1)
       }
@@ -255,9 +417,11 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         typeRole: "caption"
         color: Design.secondaryText
-        text: gallery.count ? root.strings.t("themes.position")
-          .arg(Commons.I18n.formatNumber(gallery.currentIndex + 1))
-          .arg(Commons.I18n.formatNumber(gallery.count)) : ""
+        text: ["installed", "exists", "removed"].includes(root.libraryStatus) && !removeConfirm.opened
+          ? root.strings.t("themes.result." + root.libraryStatus)
+          : gallery.count && !root.showOperation ? root.strings.t("themes.position")
+            .arg(Commons.I18n.formatNumber(gallery.currentIndex + 1))
+            .arg(Commons.I18n.formatNumber(gallery.count)) : ""
       }
       FeedbackButton {
         objectName: "themeNext"
@@ -265,7 +429,7 @@ Item {
         focusable: true
         iconText: Commons.I18n.rightToLeft ? "󰅁" : "󰅂"
         tooltipText: root.strings.t("themes.next")
-        enabled: gallery.count > 1
+        enabled: gallery.count > 1 && !root.showOperation && !removeConfirm.opened
         feedback: root.feedback
         onClicked: root.move(1)
       }
