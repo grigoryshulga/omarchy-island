@@ -89,7 +89,7 @@ BarWidget {
   readonly property bool opened: pinned
   readonly property string screenName: root.QsWindow.window && root.QsWindow.window.screen ? root.QsWindow.window.screen.name : ""
   readonly property string alertScreen: !service || alertKind==="media" ? ""
-    : alertKind==="herdr" ? service.herdrTargetScreen : alertKind==="t3" ? service.t3TargetScreen : service.targetScreen || ""
+    : alertKind==="openbot" ? service.openbotTargetScreen : alertKind==="herdr" ? service.herdrTargetScreen : alertKind==="t3" ? service.t3TargetScreen : service.targetScreen || ""
   readonly property bool alertOnScreen: !alertScreen || alertScreen===screenName
   readonly property bool showAlert: alertKind !== "" && alertOnScreen
   readonly property bool notificationToast: alertKind==="notification" && !pinned && !hoverOpen
@@ -120,7 +120,7 @@ BarWidget {
     var index=selectedPage
     previewContent.requestPage(Settings.nextPage(previewContent.enabledPages,index,step))
   }
-  readonly property string barText: !standalone && showAlert && alertKind!=="t3" && alertKind!=="herdr" && service && (alertKind!=="notification" || stripNotification) ? (alertKind === "notification" && service.latest ? (service.latest.downloadPath ? "󰇚  " : "󰂚  ") + service.latest.summary : "󰝚  " + strings.t("nowPlaying")) : clockText
+  readonly property string barText: !standalone && showAlert && alertKind!=="t3" && alertKind!=="herdr" && alertKind!=="openbot" && service && (alertKind!=="notification" || stripNotification) ? (alertKind === "notification" && service.latest ? (service.latest.downloadPath ? "󰇚  " : "󰂚  ") + service.latest.summary : "󰝚  " + strings.t("nowPlaying")) : clockText
   readonly property bool isHovered: barHover.hovered || nowPointerInside || preview.containsMouse
   HoverHandler {
     id:barHover
@@ -223,12 +223,12 @@ BarWidget {
   readonly property bool automaticPopupBlocked: standalone && !!bar && !!bar.activePopout
     && bar.activePopout !== popupCoordinator && bar.activePopout.pinned === true
   function needsAgentInput(kind,row) {
-    return !!row && (kind==="t3" ? !!row.requestId : kind==="herdr" && row.status==="blocked")
+    return !!row && (kind==="t3" ? !!row.requestId : kind==="herdr" ? row.status==="blocked" : kind==="openbot" && row.status==="attention")
   }
   function showAgentActivity(kind,row,screen) {
     if(!row || service.doNotDisturb || pinned || hoverOpen || automaticPopupBlocked || alertKind==="notification" || !Settings.get(settings,"overviewEnabled")) return
     if(screen && screen!==screenName) return
-    const current=alertKind==="t3" ? service.latestT3 : alertKind==="herdr" ? service.latestHerdr : null
+    const current=alertKind==="t3" ? service.latestT3 : alertKind==="herdr" ? service.latestHerdr : alertKind==="openbot" ? service.latestOpenBot : null
     if (alertKind!==kind && needsAgentInput(alertKind,current) && !needsAgentInput(kind,row)) return
     contentExpanded=false;selectedPage=1
     alertKind=kind;alertLife.interval=4000;alertLife.restart()
@@ -313,7 +313,12 @@ BarWidget {
       if (root.service.doNotDisturb) {
         root.dismissAlert("media")
         root.dismissAlert("t3")
+        root.dismissAlert("openbot")
       }
+    }
+    function onOpenbotArrival() { root.showAgentActivity("openbot",root.service.latestOpenBot,root.service.openbotTargetScreen) }
+    function onLatestOpenBotChanged() {
+      if (root.service && !root.service.latestOpenBot) root.dismissAlert("openbot")
     }
     function onHerdrArrival() { root.showAgentActivity("herdr",root.service.latestHerdr,root.service.herdrTargetScreen) }
     function onLatestHerdrChanged() {
@@ -522,7 +527,7 @@ BarWidget {
     open: root.pinned || root.hoverOpen || (root.showAlert && !root.stripNotification)
     dismissOnRightClick: root.showAlert && !root.pinned && !root.hoverOpen
     frameless: root.notificationToast || bareCard
-    bareCard: (root.alertKind==="t3" || root.alertKind==="herdr" || root.alertKind==="media") && !root.pinned && !root.hoverOpen
+    bareCard: (root.alertKind==="t3" || root.alertKind==="herdr" || root.alertKind==="openbot" || root.alertKind==="media") && !root.pinned && !root.hoverOpen
     onBackgroundClicked: position => {
       if (!overlayHost.active) previewContent.cancelEdits()
       panelGlow.pulse(Qt.point(position.x+(preview.layoutWidth-preview.drawnWidth)/2,position.y))

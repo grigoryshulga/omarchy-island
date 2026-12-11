@@ -12,6 +12,10 @@ function describe(activity, strings, formatNumber) {
     var first = question && questions.length ? questions[0].text : ""
     return {label:label, title:label, detail:[row.project, first || row.title].filter(Boolean).join(" · ")}
   }
+  if (activity.kind === "openbot") {
+    var obLabel = strings.t("openbot.status.attention")
+    return {label:obLabel, title:"OpenBot · " + (row.title || ""), detail:[row.activeRoutine || row.subtitle, obLabel].filter(Boolean).join(" · ")}
+  }
   if (activity.kind === "timers") {
     var time = Time.format(row.seconds,formatNumber)
     return {label:time, title:strings.t("timers."+row.label), detail:time}

@@ -156,7 +156,7 @@ Item {
     for(var i=0;i<moduleSections.count;i++) {var slot=moduleSections.itemAt(i);if(slot && slot.visible && slot.item && slot.item.toastIcon) return slot.item.toastIcon}
     return null
   }
-  readonly property var toastIcon:alertKind==="t3" ? t3Toast.statusIcon : alertKind==="herdr" ? herdrToast.statusIcon : notificationIcon
+  readonly property var toastIcon:alertKind==="t3" ? t3Toast.statusIcon : alertKind==="herdr" ? herdrToast.statusIcon : alertKind==="openbot" ? openbotToast.statusIcon : notificationIcon
   implicitHeight: {
     if (!expanded) return body.implicitHeight
     if (configuring) return pageHeight
@@ -357,6 +357,19 @@ Item {
     visible:root.alertKind==="herdr" && !root.expanded && !root.hovering && !!root.service && !!root.service.latestHerdr
     color:"transparent"
     row:root.service && root.service.latestHerdr ? root.service.latestHerdr : ({title:"",source:"",pane:"",status:"idle"})
+    strings:root.strings
+  }
+  OpenBotSessionCard {
+    id:openbotToast
+    active:visible && root.visible
+    feedback:root.externalFeedback
+    onExpandRequested:root.openDetails("openbot",{sessionId:row.id})
+    objectName:"openbotActivityToast"
+    Layout.fillWidth:true
+    visible:root.alertKind==="openbot" && !root.expanded && !root.hovering && !!root.service && !!root.service.latestOpenBot
+    color:"transparent"
+    row:root.service && root.service.latestOpenBot ? root.service.latestOpenBot : ({id:"",title:"",subtitle:"",status:"idle",unread:0})
+    state:root.service ? root.service.openbot : null
     strings:root.strings
   }
   Repeater {

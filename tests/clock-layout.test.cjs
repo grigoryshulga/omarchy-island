@@ -5,7 +5,7 @@ const settings = require('../plugin/SettingsModel.mjs');
 const entries = layout.catalog(catalog.ordered('indicator'));
 const defaults = layout.layout(entries);
 assert.deepEqual(defaults.filter(r => r.side === 'left').map(r => r.id),
-  ['module:battery', 'module:t3', 'module:herdr', 'module:agentLimits', 'recording', 'remote']);
+  ['module:battery', 'module:t3', 'module:herdr', 'module:openbot', 'module:agentLimits', 'recording', 'remote']);
 assert.equal(layout.valid(defaults), true);
 assert.equal(entries.find(e => e.id === "module:weather").pageIndex, 3);
 assert.ok(!defaults.some(r => r.id === "module:weather"));
@@ -59,6 +59,12 @@ service.modules = {timers:{now:1000, records:{
 const activities = now.activities(service);
 assert.deepEqual(activities.map(activity=>activity.kind), ['t3','t3','timers','timers','downloads','downloads','downloads']);
 assert.deepEqual(now.target(activities[1]), {sessionId:'b',requestId:'q2'});
+service.openbot = {connected:true, rows:[{id:'agent-1', title:'Codd', status:'attention'}, {id:'agent-2', title:'Idle', status:'idle'}]};
+const withOpenBot = now.activities(service);
+assert.equal(withOpenBot[2].kind, 'openbot');
+assert.deepEqual(now.target(withOpenBot[2]), {sessionId:'agent-1'});
+assert.equal(now.glyph(withOpenBot[2]), '󰚩');
+delete service.openbot;
 assert.equal(activities[4].row, older, 'Oldest download should stay at the top of the download group');
 assert.equal(new Set(activities.map(activity=>activity.id)).size, activities.length);
 service.t3.connected = false;

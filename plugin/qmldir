@@ -109,6 +109,8 @@ ClockLayoutEditor 1.0 ClockLayoutEditor.qml
 
 HerdrState 1.0 HerdrState.qml
 HerdrSessionCard 1.0 HerdrSessionCard.qml
+OpenBotState 1.0 OpenBotState.qml
+OpenBotSessionCard 1.0 OpenBotSessionCard.qml
 
 AgentLimitsList 1.0 AgentLimitsList.qml
 AgentLimitsProviderGroup 1.0 AgentLimitsProviderGroup.qml

@@ -11,6 +11,13 @@ export function activities(service) {
     }
   }
 
+  const openbot = service.openbot;
+  if (openbot && openbot.connected) {
+    for (const row of openbot.rows) {
+      if (row.status === "attention") result.push({id:JSON.stringify(["openbot",row.id]), kind:"openbot", row});
+    }
+  }
+
   const timers = service.modules && service.modules.timers;
   if (timers) {
     for (const mode of Time.modes) {
@@ -41,6 +48,7 @@ export function current(service) {
 
 export function target(activity) {
   if (activity.kind === "t3") return {sessionId:activity.row.id, requestId:activity.row.requestId};
+  if (activity.kind === "openbot") return {sessionId:activity.row.id};
   if (activity.kind === "timers") return {mode:activity.row.mode};
   if (activity.kind === "downloads") {
     return {downloadKey:activity.row.key, downloadName:activity.row.filename};
@@ -51,5 +59,5 @@ export function target(activity) {
 export function glyph(activity) {
   if (!activity) return "";
   if (activity.kind === "timers") return Time.glyphs[activity.row.mode];
-  return {t3:"󰋗", downloads:"󰇚"}[activity.kind];
+  return {t3:"󰋗", openbot:"󰚩", downloads:"󰇚"}[activity.kind];
 }

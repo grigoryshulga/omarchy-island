@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""Read-only OpenBot snapshot. No message bodies, prompts, or credentials are collected."""
+import argparse
+import datetime
+import json
+import os
+import signal
+import sqlite3
+import sys
+import time
+from pathlib import Path
+from urllib.parse import quote
+
+MAX_MARKER_BYTES = 64 * 1024
+MAX_AVATAR_BYTES = 2 * 1024 * 1024
+AVATAR_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.webp', '.svg')
+MAX_AGENTS = 64
+MAX_WORKFLOWS = 16
+RECENT_WINDOW_MS = 30 * 60 * 1000
+HEARTBEAT_STALE_MS = 5 * 60 * 1000
+
+
+def stop(*_):
+    raise SystemExit(0)
+
+
+def clean_text(value, limit=160):
+    if not isinstance(value, str):
+        return ''
+    return ''.join(c for c in value if c.isprintable()).strip()[:limit]
+
+
+def parse_timestamp_ms(value):
+    if isinstance(value, (int, float)):
+        return int(value) if value > 1e12 else int(value * 1000)
+    if not isinstance(value, str) or not value:
+        return 0
+    try:
+        iso = value[:-1] + '+00:00' if value.endswith('Z') else value
+        dt = datetime.datetime.fromisoformat(iso)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return int(dt.timestamp() * 1000)
+    except ValueError:
+        return 0
+
+
+def default_data_dir():
+    env_dir = os.environ.get('OPENBOT_DATA_DIR', '').strip()
+    if env_dir:
+        return Path(env_dir)
+    xdg = os.environ.get('XDG_CONFIG_HOME', '').strip()
+    base = Path(xdg) if xdg else Path.home() / '.config'
+    return base / 'OpenBot'
+
+
+def read_run_marker(data_dir, now_ms):
+    marker_path = data_dir / 'openbot-run-marker-v1.json'
+    result = {'appRunning': False, 'appVersion': '', 'heartbeatAt': 0}
+    try:
+        if not marker_path.is_file() or marker_path.is_symlink():
+            return result
+        raw = marker_path.read_bytes()[:MAX_MARKER_BYTES + 1]
+        if len(raw) > MAX_MARKER_BYTES:
+            return result
+        data = json.loads(raw.decode('utf-8'))
+        if not isinstance(data, dict):
+            return result
+        version = clean_text(data.get('appVersion'), 48)
+        heartbeat = parse_timestamp_ms(data.get('heartbeatAt'))
+        state = data.get('state')
+        fresh = heartbeat > 0 and abs(now_ms - heartbeat) <= HEARTBEAT_STALE_MS
+        result['appVersion'] = version
+        result['heartbeatAt'] = heartbeat
+        result['appRunning'] = (state == 'running') and fresh
+    except (OSError, ValueError, TypeError):
+        pass
+    return result
+
+
+def open_readonly_db(db_path):
+    resolved = str(db_path.resolve())
+    uri = 'file:' + quote(resolved, safe='/') + '?mode=ro'
+    conn = sqlite3.connect(uri, uri=True, timeout=2.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute('PRAGMA busy_timeout = 2000')
+    conn.execute('PRAGMA query_only = ON')
+    return conn
+
+
+def existing_tables(conn):
+    rows = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+    return {row[0] for row in rows}
+
+
+def find_avatar_path(data_dir, agent_id):
+    if not agent_id or '/' in agent_id or '\\' in agent_id or '..' in agent_id:
+        return ''
+    agents_dir = data_dir / 'avatars' / 'agents'
+    if not agents_dir.is_dir():
+        return ''
+    for ext in AVATAR_EXTENSIONS:
+        candidate = agents_dir / (agent_id + ext)
+        try:
+            if candidate.is_file() and not candidate.is_symlink() and candidate.stat().st_size <= MAX_AVATAR_BYTES:
+                return str(candidate.resolve())
+        except OSError:
+            continue
+    return ''
+
+
+def collect_agents(conn, tables, now_ms, data_dir):
+    if 'projection_agents' not in tables:
+        return []
+    agents = conn.execute(
+        'SELECT agent_id, thread_id, model, updated_at, sort_order, agent_json '
+        'FROM projection_agents ORDER BY sort_order ASC, updated_at DESC LIMIT ?',
+        (MAX_AGENTS,),
+    ).fetchall()
+    if not agents:
+        return []
+
+    threads_by_agent = {}
+    if 'projection_threads' in tables:
+        for row in conn.execute(
+            'SELECT thread_id, agent_id, active_turn_id, updated_at FROM projection_threads'
+        ):
+            aid = row['agent_id']
+            prev = threads_by_agent.get(aid)
+            if prev is None or (row['active_turn_id'] and not prev['active_turn_id']):
+                threads_by_agent[aid] = dict(row)
+
+    latest_turn_by_thread = {}
+    if 'projection_turns' in tables:
+        for row in conn.execute(
+            'SELECT thread_id, status, started_at, completed_at FROM projection_turns '
+            'ORDER BY started_at DESC LIMIT 2000'
+        ):
+            tid = row['thread_id']
+            if tid not in latest_turn_by_thread:
+                latest_turn_by_thread[tid] = dict(row)
+
+    waits_by_agent = {}
+    if 'agent_waits' in tables:
+        for row in conn.execute(
+            'SELECT agent_id, COUNT(*) AS cnt, MAX(created_at) AS latest '
+            'FROM agent_waits WHERE woken_at IS NULL GROUP BY agent_id'
+        ):
+            waits_by_agent[row['agent_id']] = {
+                'count': int(row['cnt'] or 0),
+                'latest': parse_timestamp_ms(row['latest']),
+            }
+
+    routine_by_agent = {}
+    if 'projection_routine_runs' in tables:
+        for row in conn.execute(
+            'SELECT agent_id, routine_name, status, updated_at '
+            'FROM projection_routine_runs ORDER BY updated_at DESC LIMIT 500'
+        ):
+            aid = row['agent_id']
+            status = row['status']
+            existing = routine_by_agent.get(aid)
+            priority = {'needs-attention': 4, 'running': 3, 'queued': 2, 'failed': 1}.get(status, 0)
+            if existing is None or priority > existing['priority']:
+                routine_by_agent[aid] = {
+                    'name': clean_text(row['routine_name'], 120),
+                    'status': status,
+                    'updatedAt': parse_timestamp_ms(row['updated_at']),
+                    'priority': priority,
+                }
+
+    unread_by_thread = {}
+    if 'projection_thread_messages' in tables and 'projection_thread_reads' in tables:
+        for row in conn.execute(
+            'SELECT t.thread_id, '
+            '  (SELECT COUNT(*) FROM projection_thread_messages m '
+            '   WHERE m.thread_id = t.thread_id AND m.author = \'assistant\' '
+            '     AND m.ordinal > COALESCE(('
+            '       SELECT MAX(m0.ordinal) FROM projection_thread_reads r '
+            '       JOIN projection_thread_messages m0 '
+            '         ON m0.thread_id = r.thread_id AND m0.message_id = r.through_message_id '
+            '       WHERE r.thread_id = t.thread_id'
+            '     ), -1)'
+            '  ) AS unread '
+            'FROM projection_threads t'
+        ):
+            unread_by_thread[row['thread_id']] = max(0, int(row['unread'] or 0))
+
+    rows = []
+    for agent in agents:
+        agent_id = clean_text(agent['agent_id'], 128)
+        if not agent_id:
+            continue
+        try:
+            meta = json.loads(agent['agent_json']) if agent['agent_json'] else {}
+            if not isinstance(meta, dict):
+                meta = {}
+        except ValueError:
+            meta = {}
+
+        thread = threads_by_agent.get(agent_id)
+        thread_id = clean_text(agent['thread_id'] or (thread['thread_id'] if thread else ''), 128)
+        active_turn = bool(thread and thread.get('active_turn_id'))
+        turn = latest_turn_by_thread.get(thread_id)
+        wait_info = waits_by_agent.get(agent_id, {'count': 0, 'latest': 0})
+        routine = routine_by_agent.get(agent_id)
+        unread = unread_by_thread.get(thread_id, 0)
+
+        turn_ts = max(
+            parse_timestamp_ms(turn['completed_at']) if turn else 0,
+            parse_timestamp_ms(turn['started_at']) if turn else 0,
+        )
+        routine_ts = routine['updatedAt'] if routine else 0
+        updated_at = max(
+            parse_timestamp_ms(agent['updated_at']),
+            parse_timestamp_ms(thread['updated_at']) if thread else 0,
+            turn_ts,
+            routine_ts,
+            wait_info['latest'],
+        )
+
+        recent_turn = turn is not None and (now_ms - turn_ts) <= RECENT_WINDOW_MS
+        recent_routine = routine is not None and (now_ms - routine_ts) <= RECENT_WINDOW_MS
+
+        if wait_info['count'] > 0 or (routine and routine['status'] == 'needs-attention'):
+            status = 'attention'
+        elif active_turn or (turn and turn['status'] == 'running') or (routine and routine['status'] in ('running', 'queued')):
+            status = 'working'
+        elif (recent_turn and turn['status'] == 'failed') or (recent_routine and routine['status'] == 'failed'):
+            status = 'failed'
+        elif unread > 0 or (recent_turn and turn['status'] == 'completed') or (recent_routine and routine['status'] == 'succeeded'):
+            status = 'done'
+        else:
+            status = 'idle'
+
+        active_routine = ''
+        if routine and (routine['status'] in ('needs-attention', 'running', 'queued') or (recent_routine and routine['status'] == 'failed')):
+            active_routine = routine['name']
+
+        raw_hue = meta.get('avatarHue')
+        avatar_hue = int(raw_hue) % 360 if isinstance(raw_hue, (int, float)) and not isinstance(raw_hue, bool) else -1
+        avatar_path = find_avatar_path(data_dir, agent_id)
+
+        rows.append({
+            'id': agent_id,
+            'kind': 'agent',
+            'threadId': thread_id,
+            'title': clean_text(meta.get('name'), 120) or agent_id,
+            'subtitle': clean_text(meta.get('title'), 160),
+            'provider': clean_text(meta.get('provider'), 64),
+            'model': clean_text(agent['model'], 96),
+            'avatarHue': avatar_hue,
+            'avatarPath': avatar_path,
+            'status': status,
+            'unread': unread,
+            'waiting': wait_info['count'],
+            'activeRoutine': active_routine,
+            'updatedAt': updated_at,
+        })
+    return rows
+
+
+def collect_workflows(conn, tables, now_ms):
+    if 'workflow_runs' not in tables or 'workflows' not in tables:
+        return []
+    rows = []
+    query = (
+        'SELECT r.run_id, r.workflow_id, r.number, r.source, r.status, r.started_at, r.ended_at, r.updated_at, w.title '
+        'FROM workflow_runs r JOIN workflows w ON w.workflow_id = r.workflow_id '
+        'ORDER BY r.updated_at DESC LIMIT ?'
+    )
+    for row in conn.execute(query, (MAX_WORKFLOWS,)):
+        raw_status = row['status']
+        updated_at = max(
+            parse_timestamp_ms(row['updated_at']),
+            parse_timestamp_ms(row['ended_at']),
+            parse_timestamp_ms(row['started_at']),
+        )
+        if raw_status == 'approval':
+            status = 'attention'
+        elif raw_status in ('running', 'stopping'):
+            status = 'working'
+        elif raw_status == 'failed' and (now_ms - updated_at) <= RECENT_WINDOW_MS:
+            status = 'failed'
+        elif raw_status == 'done' and (now_ms - updated_at) <= RECENT_WINDOW_MS:
+            status = 'done'
+        else:
+            continue
+        run_id = clean_text(row['run_id'], 128)
+        if not run_id:
+            continue
+        number = int(row['number'] or 0)
+        source = clean_text(row['source'], 32)
+        subtitle = f'#{number} · {source}' if number and source else (f'#{number}' if number else source)
+        rows.append({
+            'id': 'workflow:' + run_id,
+            'kind': 'workflow',
+            'threadId': '',
+            'title': clean_text(row['title'], 120) or run_id,
+            'subtitle': subtitle,
+            'provider': 'workflow',
+            'model': '',
+            'status': status,
+            'unread': 0,
+            'waiting': 1 if status == 'attention' else 0,
+            'activeRoutine': '',
+            'updatedAt': updated_at,
+        })
+    return rows
+
+
+def snapshot(data_dir=None, now_ms=None):
+    now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    root = Path(data_dir) if data_dir else default_data_dir()
+    marker = read_run_marker(root, now_ms)
+    db_path = root / 'openbot.db'
+    if not db_path.is_file():
+        return {
+            'status': 'unavailable',
+            'reason': 'not_found',
+            'appRunning': marker['appRunning'],
+            'appVersion': marker['appVersion'],
+            'heartbeatAt': marker['heartbeatAt'],
+            'rows': [],
+        }
+    try:
+        conn = open_readonly_db(db_path)
+    except sqlite3.Error:
+        return {
+            'status': 'unavailable',
+            'reason': 'unreadable',
+            'appRunning': marker['appRunning'],
+            'appVersion': marker['appVersion'],
+            'heartbeatAt': marker['heartbeatAt'],
+            'rows': [],
+        }
+    try:
+        tables = existing_tables(conn)
+        if 'projection_agents' not in tables:
+            return {
+                'status': 'unavailable',
+                'reason': 'invalid_db',
+                'appRunning': marker['appRunning'],
+                'appVersion': marker['appVersion'],
+                'heartbeatAt': marker['heartbeatAt'],
+                'rows': [],
+            }
+        rows = collect_agents(conn, tables, now_ms, root) + collect_workflows(conn, tables, now_ms)
+        return {
+            'status': 'connected',
+            'reason': '',
+            'appRunning': marker['appRunning'],
+            'appVersion': marker['appVersion'],
+            'heartbeatAt': marker['heartbeatAt'],
+            'rows': rows,
+        }
+    except sqlite3.Error:
+        return {
+            'status': 'unavailable',
+            'reason': 'unreadable',
+            'appRunning': marker['appRunning'],
+            'appVersion': marker['appVersion'],
+            'heartbeatAt': marker['heartbeatAt'],
+            'rows': [],
+        }
+    finally:
+        conn.close()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='Read-only OpenBot snapshot')
+    parser.add_argument('--data-dir', default=None)
+    args = parser.parse_args(argv)
+    print(json.dumps(snapshot(args.data_dir), ensure_ascii=True))
+
+
+if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    main()
