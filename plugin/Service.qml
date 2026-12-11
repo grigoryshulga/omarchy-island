@@ -43,6 +43,22 @@ Item {
     }
     function onAllowedChanged() {if(!root.herdr.allowed) root.latestHerdr=null}
   }
+  readonly property var openbot:modules.openbot || null
+  property var latestOpenBot:null
+  property string openbotTargetScreen:""
+  readonly property bool openbotFocused:activeAppId.toLowerCase()==="openbot"
+  onOpenbotFocusedChanged:if(openbotFocused) latestOpenBot=null
+  signal openbotArrival()
+  Connections {
+    target:root.openbot
+    function onActivityChanged(session) {
+      if(root.doNotDisturb || root.openbotFocused) return
+      root.openbotTargetScreen=Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
+      root.latestOpenBot=session
+      root.openbotArrival()
+    }
+    function onAllowedChanged() {if(!root.openbot.allowed) root.latestOpenBot=null}
+  }
   readonly property alias indicators: indicatorState
   IndicatorState {id:indicatorState;downloading:root.activeDownloads>0}
   DictationState {id:dictationState;active:indicatorState.consumers.length>0}
@@ -80,7 +96,7 @@ Item {
     target:root.notifications
     function onArrivalChanged(){root.downloadAlert=false;root.latestDownload=null;root.arrival++}
   }
-  onDoNotDisturbChanged:if(doNotDisturb) {latestDownload=null;latestHerdr=null}
+  onDoNotDisturbChanged:if(doNotDisturb) {latestDownload=null;latestHerdr=null;latestOpenBot=null}
   readonly property string focusedScreenName: Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name
     : Quickshell.screens.length ? Quickshell.screens[0].name : ""
   readonly property var mediaState:modules.media || null

@@ -11,6 +11,12 @@ function t3ThreadUrl(environmentId, threadId) {
   if(typeof environmentId!=="string" || typeof threadId!=="string" || !id.test(environmentId) || !id.test(threadId)) return ""
   return "t3code://threads/"+environmentId+"/"+threadId
 }
+// Construct OpenBot's desktop deep link from validated identifiers, never from free text.
+function openbotUrl(agentId) {
+  if(!agentId) return "openbot://"
+  if(typeof agentId!=="string" || !/^[A-Za-z0-9_-]{1,128}$/.test(agentId)) return ""
+  return "openbot://agents/"+agentId
+}
 function containsControlChars(s) { return /[\x00-\x20\x7f-\x9f\\]/.test(s) }
 function canonicalHostname(raw) {
   if (typeof raw !== 'string' || raw.length > MAX_SOURCE) return ''

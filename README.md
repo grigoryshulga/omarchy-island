@@ -15,6 +15,7 @@ A native Quickshell plugin that replaces the Omarchy bar clock with notification
 - **Downloads:** watches `~/downloads` recursively, shows active file sizes, and opens the containing folder while keeping the entry in the list. A brief alert announces a download, and **Now** shows its ongoing progress. Completed items remain for up to 30 minutes, capped at 30. **Remove from list** removes the completed entry and keeps the file. File copies also trigger detection; the activity indicator does not represent a download percentage.
 - **Agent limits (optional):** pinned quota windows, automatic low-quota cards, an optional clock indicator, and an expandable Limits / Usage / Cost center with provider connections. Shares configuration and aggregate caches with Agent Limits; no separate plugin is required.
 - **T3 Code (optional):** live session cards in Overview, a bar indicator for completed threads, failures, and pending requests, and inline answers to questions. Cards preserve drafts and focus while sessions update. Click a thread row’s background to open inline details; its title opens the thread in T3. Permission and authentication requests open in T3.
+- **OpenBot (optional):** read-only monitoring of local OpenBot agents, routines, and workflow runs from `~/.config/OpenBot`. Shows status counters and top active agents in Overview, a bar indicator for attention/failures/working/unread counts, **Now** entries for agents or workflows awaiting attention, and one-click navigation via `openbot://`.
 - **Braille effects:** audio-reactive artwork, weather scenes, hover spotlights, and click ripples, with support for reduced motion. Hex, Voxtype and Superwhisper dictation show a status icon, timer, and flowing pixel ribbon without taking focus.
 
 ## Installation
@@ -162,7 +163,7 @@ Visibility and order affect the Overview summary and hover preview. Notification
 
 Open **Settings → Panel** to edit the clock directly in its preview. Drag the large labeled tiles between the two sides or within a side. Each tile pairs its indicator icon with a drag handle. In narrow windows the two lists stack vertically. An accent line shows the insertion point. Release to save, or press Escape to cancel. Arrow actions are also available. **+ Add element** offers module indicators, separators and fixed spaces. Remove an element with **×** or Delete; Ctrl+arrow keys reorder the selection. Select the time to choose a format by its rendered example; **…** opens the custom format field (`\n` inserts a line break). The orientation button previews horizontal or vertical panels. On side panels, the two sides stack above and below the clock. Reset restores the default composition, including existing legacy visibility preferences.
 
-Clock indicators open the corresponding module details (Battery, Agent Limits, T3 Code, Herdr), Calendar for reminders, or Controls for remote activity. DND opens Notifications, and the microphone opens Audio. Recording, night light and stay awake open Controls with the corresponding tile focused when visible. Right-click any of these five indicators for its previous quick action. The update indicator opens the Omarchy updater. Indicator buttons accept Enter or Space when focused.
+Clock indicators open the corresponding module details (Battery, Agent Limits, T3 Code, Herdr, OpenBot), Calendar for reminders, or Controls for remote activity. DND opens Notifications, and the microphone opens Audio. Recording, night light and stay awake open Controls with the corresponding tile focused when visible. Right-click any of these five indicators for its previous quick action. The update indicator opens the Omarchy updater. Indicator buttons accept Enter or Space when focused.
 
 The optional Weather indicator shows the current condition and temperature, opens Weather on click, follows the selected temperature unit, and marks stale readings with a dot. Add it through the builder; it reuses the shared weather service. Calendar and Weather enable switches live under **Settings → Modules**.
 
@@ -289,7 +290,7 @@ omarchy-shell island-update refresh|clear
 
 Settings belong to the `gshulga.island` entry in `~/.config/omarchy/shell.json`.
 
-The gear in Overview or `omarchy-shell island settings` opens a separate, resizable settings window. It has five sections: **General** (opening and animations), **Panel** (clock widget builder), **Alerts** (notifications and system events), **Modules** (Calendar, Weather, Media, T3 Code, Herdr, and Agent limits), and **Overview layout**. Changes apply and save immediately. Wide windows show the sections in a sidebar. Escape or the close button dismisses the window. Category tabs stay on one horizontally scrollable row on narrow panels; keyboard focus reveals the selected control. Longer categories scroll internally. Related settings are grouped, and choices move below their labels when space is limited. Overview always remains available so Controls and settings cannot become inaccessible. Disabling Weather also stops weather requests.
+The gear in Overview or `omarchy-shell island settings` opens a separate, resizable settings window. It has five sections: **General** (opening and animations), **Panel** (clock widget builder), **Alerts** (notifications and system events), **Modules** (Calendar, Weather, Media, T3 Code, Herdr, OpenBot, and Agent limits), and **Overview layout**. Changes apply and save immediately. Wide windows show the sections in a sidebar. Escape or the close button dismisses the window. Category tabs stay on one horizontally scrollable row on narrow panels; keyboard focus reveals the selected control. Longer categories scroll internally. Related settings are grouped, and choices move below their labels when space is limited. Overview always remains available so Controls and settings cannot become inaccessible. Disabling Weather also stops weather requests.
 
 To open the settings window floating and centered by default, add this rule to `~/.config/hypr/hyprland.lua` and reopen the window. It matches the English and Russian window titles.
 
@@ -317,6 +318,8 @@ hl.window_rule({
 | Notification style on the stock bar | `notificationStyle: "card"`; `bar` shows the summary in the bar without opening a card |
 | T3 Code sessions | `t3Enabled: false`; opt in under Modules → T3 Code to connect to the local T3 server |
 | Answer T3 questions from Island | `t3Responses: true`; when disabled, the T3 connection is read-only |
+| OpenBot agents | `openbotEnabled: false`; opt in under Modules → OpenBot for read-only local monitoring |
+| OpenBot unread counts | `openbotShowUnread: true`; include unread agent messages in Overview summary and bar indicator |
 | Legacy indicators | `indicatorDnd`, `indicatorMicrophone`, `indicatorRecording`, `indicatorRemote`, `indicatorNightLight`, `indicatorStayAwake`, `indicatorUpdate`: all `true`; used until a custom `clockLayout` is saved |
 | System events | `osdVolume`, `osdBrightness`, `osdKeyboard`, `osdLayout`, `osdMicrophone`, `osdModes`: all `true`; disabled events are suppressed without invoking the native OSD fallback |
 
@@ -412,6 +415,12 @@ Enable **Overview → Settings → Modules → Herdr → Herdr sessions** (`herd
 A transition to blocked, done, or working → idle shows a four-second activity card on the focused monitor. Initial snapshots, reconnections, unknown states and metadata-only updates are quiet. DND, open Island panels and notification toasts suppress activity cards. Session metadata stays in memory and is never added to notification history. Disabling the module stops its polling and clears its state. Hover previews remain read-only; use Herdr to answer or control an agent.
 
 The collector follows the upstream [Herdr CLI contract](https://github.com/herdrdev/herdr/blob/ee5bfb5041bb3e4a49d591c72308aae3c81ecdde/docs/next/website/src/content/docs/cli-reference.mdx), using argument arrays and explicit source selectors. CLI fixture tests cover both local and remote routing without contacting live sessions.
+
+### OpenBot agents
+
+Enable **Overview → Settings → Modules → OpenBot → OpenBot agents** (`openbotEnabled: false` by default). Island polls OpenBot's local SQLite projection database (`~/.config/OpenBot/openbot.db`, or `$XDG_CONFIG_HOME/OpenBot`) in strict read-only mode every five seconds and reads `openbot-run-marker-v1.json` for app status and version. Message bodies, prompts, routine instructions, and credentials are never read or persisted.
+
+Overview shows status counters (awaiting attention, failed, working, unread) and up to three prioritized agent or workflow cards. Clicking the heading or any card opens the grouped detail view (Needs attention, Failed, Working, Recent & unread, Idle); activating an item in details opens OpenBot via `openbot://`. The clock indicator prioritizes attention, failures, active work (with a braille spinner), and unread counts (`openbotShowUnread: true` by default). Agents waiting for input and workflows awaiting approval also appear in **Now**. Transitions to attention, failure, or working → done show a four-second activity toast on the focused monitor, suppressed while DND is active or the OpenBot window is focused. Disabling the module stops polling and clears all state.
 
 ### Optional Hyprland blur
 
@@ -514,6 +523,8 @@ python3 tests/module-storage.py            # Independent stores, legacy migratio
 python3 tests/t3-bridge.py                 # QML → real bridge → fake HTTP/WebSocket server; no live T3 changes
 python3 tests/herdr-qml.py                 # Offscreen Herdr views and disabled-state cleanup
 python3 tests/herdr-collector.py           # Local/remote CLI fixtures; no live sessions
+python3 tests/openbot-qml.py               # Offscreen OpenBot views, focus, spinner and cleanup
+python3 tests/openbot-collector.py         # Read-only SQLite fixture; no live OpenBot access
 python3 tests/t3-qml.py                    # Offscreen forms, keyboard, drafts and connection state
 python3 tests/controls-adapter.py          # Panel generation, cache refresh, source integrity
 python3 tests/calendar-reminders.py        # Native reminder CLI fixture, calendar forms and year navigation
