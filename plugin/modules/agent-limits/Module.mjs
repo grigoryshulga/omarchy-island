@@ -20,6 +20,6 @@ export default {
     agentLimitsWarning: percent,
     agentLimitsCritical: percent
   },
-  groups: [{id:"limits",rows:[{key:"agentLimitsEnabled"},{key:"agentLimitsMode",type:"choice"},{key:"agentLimitsIndicator",type:"choice"},{key:"agentLimitsWarning",type:"percent"},{key:"agentLimitsCritical",type:"percent"}]}]
+  groups: [{id:"limits",moduleId:"agentLimits",view:"modules/agent-limits/Settings.qml",rows:[{key:"agentLimitsEnabled"},{key:"agentLimitsMode",type:"choice"},{key:"agentLimitsIndicator",type:"choice"},{key:"agentLimitsWarning",type:"percent"},{key:"agentLimitsCritical",type:"percent"}]}]
 };
 function percent(value) {return typeof value === "number" && isFinite(value) && Math.floor(value)===value && value>=0 && value<=100}

@@ -11,26 +11,19 @@ Column {
   property var feedback:null
   property string tab:"limits"
   property bool editing: false
-  property bool adding: false
-  property string selectedProvider: ""
   function configure() {
     editing = !editing
-    adding = false
-    selectedProvider = ""
     tab = "limits"
   }
-  function showAdd() { adding = !adding; selectedProvider = ""; tab = "limits" }
   function back() {
     if (limitsList.cancelDrag()) return true
-    if (adding || selectedProvider) { var id = selectedProvider; adding = false; selectedProvider = ""; Qt.callLater(function() { limitsList.focusProvider(id) }); return true }
     if (editing) { editing = false; return true }
     return false
   }
-  onEditingChanged: if (!editing) { adding = false; selectedProvider = "" }
   property real availableHeight: 500
   signal settingRequested(string key,var value)
   spacing:Design.gap.small
-  onVisibleChanged: { if (visible && backend) backend.loadCatalog(); if (!visible) editing = false }
+  onVisibleChanged: { if (!visible) editing = false }
   RowLayout {
     id: navigation
     width:parent.width;spacing:Design.gap.micro
@@ -54,9 +47,8 @@ Column {
     width:parent.width;spacing:Design.gap.small
     AgentLimitsList {
       id: limitsList
-      visible: root.tab === "limits" && !root.adding && !root.selectedProvider
+      visible: root.tab === "limits"
       editing: root.editing
-      onEditProvider: id => root.selectedProvider = id
       width: parent.width
       backend: root.backend
       strings: root.strings
@@ -68,15 +60,6 @@ Column {
       width: parent.width
       availableHeight: Math.max(180, root.availableHeight - navigation.height - root.spacing - (status.visible ? status.height + root.spacing : 0))
       backend: root.backend; strings: root.strings; feedback: root.feedback
-    }
-    AgentLimitsProviders {
-      visible: root.editing && (root.adding || root.selectedProvider !== "")
-      width: parent.width
-      backend: root.backend; strings: root.strings; feedback: root.feedback
-      embedded: true
-      adding: root.adding
-      providerId: root.selectedProvider
-      onProviderChosen: id => { root.adding = false; root.selectedProvider = id }
     }
   }
 }

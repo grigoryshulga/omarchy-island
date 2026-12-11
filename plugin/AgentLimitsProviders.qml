@@ -84,7 +84,7 @@ Column {
           }
           RowLayout {
             Layout.fillWidth:true
-            FeedbackButton {objectName:"agentProviderSave-"+card.modelData.id;Layout.fillWidth:true;text:root.strings.t("limits.provider.save");focusable:true;enabled:root.backend && !root.backend.busy && root.secretDraftValid;onClicked:{root.backend.change(card.modelData.id,"connect",root.secretDraft,root.regionDraft);root.editingId=""}}
+            FeedbackButton {objectName:"agentProviderSave-"+card.modelData.id;Layout.fillWidth:true;text:root.strings.t("limits.provider.save");focusable:true;enabled:root.backend && !root.backend.busy && root.secretDraftValid;onClicked:{var id=card.modelData.id,secret=root.secretDraft,region=root.regionDraft,backend=root.backend;root.editingId="";backend.change(id,"connect",secret,region)}}
             FeedbackButton {text:root.strings.t("limits.provider.cancel");focusable:true;onClicked:root.editingId=""}
           }
         }

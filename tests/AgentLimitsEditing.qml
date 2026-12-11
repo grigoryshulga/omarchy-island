@@ -17,10 +17,12 @@ ShellRoot {
     property var catalog: [{id:"codex",name:"Codex",enabled:true,secretName:""},
       {id:"claude",name:"Claude",enabled:true,secretName:""},
       {id:"deepseek",name:"DeepSeek",enabled:false,secretName:"DEEPSEEK_API_KEY",region:"global"}]
+    property bool allowed: true
     property bool busy: false
     property string error: ""
     property double now: Date.now()
     property var moves: []
+    property var changes: []
     function loadCatalog() {}
     function refresh() {}
     function moveProvider(id,before) {
@@ -31,6 +33,7 @@ ShellRoot {
       cache={providers:providers}
     }
     function change(id,action,secret,region) {
+      changes=changes.concat([{id:id,action:action,secret:secret,region:region}])
       catalog=catalog.map(function(p){return p.id===id ? Object.assign({},p,{enabled:action!=="disable"}) : p})
     }
   }
@@ -39,6 +42,14 @@ ShellRoot {
     visible: true; implicitWidth: 540; implicitHeight: 700
     color: Island.Design.opaqueCanvas
     Island.AgentLimitsCenter { id: center; width: parent.width; backend: backend; strings: strings }
+    Island.SettingsView {
+      id: settingsView
+      y: 360; width: parent.width; height: 340
+      strings: strings
+      settings: ({agentLimitsEnabled: true})
+      modules: ({agentLimits: backend})
+      active: true
+    }
     TestCase {
       id: test; when: false
       function run() {
@@ -60,20 +71,6 @@ ShellRoot {
         compare(backend.cache.providers[1].id,"codex")
         first=findChild(center,"limitsProvider-codex")
         verify(first.visible,"reordered provider disappeared")
-        var editor=findChild(first,"limitsProviderEdit-codex")
-        editor.forceActiveFocus();keyClick(Qt.Key_Up,Qt.ControlModifier);wait(30)
-        compare(backend.cache.providers[0].id,"codex")
-        editor=findChild(findChild(center,"limitsProvider-codex"),"limitsProviderEdit-codex")
-        verify(editor.activeFocus,"keyboard reorder lost focus")
-        editor.clicked();wait(20)
-        compare(center.selectedProvider,"codex")
-        verify(center.back());wait(20);verify(editor.activeFocus)
-        center.showAdd();wait(20)
-        verify(findChild(center,"limitsChooseProvider-deepseek").visible)
-        findChild(center,"limitsChooseProvider-deepseek").clicked();wait(30)
-        compare(center.selectedProvider,"deepseek")
-        verify(findChild(center,"agentSecret-deepseek").visible,"add did not open connection settings")
-        verify(center.back());wait(20)
         var count=backend.moves.length
         mousePress(first,100,30,Qt.LeftButton);mouseMove(first,100,75,40)
         verify(center.back(),"Escape/Back did not cancel drag")
@@ -81,6 +78,18 @@ ShellRoot {
         compare(backend.moves.length,count,"canceled drag changed provider order")
         verify(center.editing,"cancel drag exited edit mode")
         verify(center.back());verify(!center.editing)
+        // Provider configuration now lives in general Settings -> Modules -> Agent limits.
+        verify(settingsView.focusGroup("limits"),"limits settings group not found")
+        wait(50)
+        var providers=findChild(settingsView,"settingsAgentLimitsProviders")
+        verify(providers && providers.visible,"providers settings view missing in general settings")
+        var connectBtn=findChild(providers,"agentProviderConnect-deepseek")
+        verify(connectBtn && connectBtn.visible,"connect button missing in settings")
+        connectBtn.clicked();wait(20)
+        verify(findChild(providers,"agentSecret-deepseek").visible,"connection form did not open in settings")
+        findChild(providers,"agentProviderSave-deepseek").clicked();wait(20)
+        compare(backend.changes[0].id,"deepseek")
+        compare(backend.changes[0].action,"connect")
         console.log("LIMITS_EDIT_PASS");Qt.quit()
       }
     }

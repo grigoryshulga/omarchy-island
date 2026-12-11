@@ -187,11 +187,11 @@ Item {
     }
     SectionHeading {Layout.fillWidth:true;title:root.detailPage==="now" ? root.strings.t("now.title") : root.detailDefinition ? (root.detailDefinition.title || root.strings.t(root.detailDefinition.titleKey)) : root.strings.t("notifications.active")}
     FeedbackButton {
-      objectName: "limitsAddProvider"
-      visible: root.detailPage === "agentLimits" && !!root.detailItem && root.detailItem.editing
-      iconSize:fontSize;iconText: "+"; tooltipText: root.strings.t("limits.addProvider")
+      objectName: "limitsSettings"
+      visible: root.detailPage === "agentLimits"
+      iconText: "󰒓"; tooltipText: root.strings.t("settings.title")
       compact: true; focusable: true; feedback: root.externalFeedback
-      onClicked: root.detailItem.showAdd()
+      onClicked: root.openSettings("limits")
     }
     FeedbackButton {
       id: limitsEditButton

@@ -104,12 +104,7 @@ ShellRoot {
       centerRoot.tab="providers";wait(30)
       centerRoot.tab="limits";wait(30)
       if (!centerRoot.editing) centerRoot.configure()
-      findChild(center,"limitsProviderEdit-codex").clicked();wait(20)
-      check(centerRoot.selectedProvider==="codex","provider editor did not open")
-      check(centerRoot.back() && centerRoot.selectedProvider==="","Back did not close provider editor")
-      centerRoot.showAdd();wait(20)
-      check(centerRoot.adding,"add provider did not open")
-      check(centerRoot.back() && !centerRoot.adding,"Back did not close add provider")
+      check(centerRoot.editing,"edit mode did not open")
       check(centerRoot.back() && !centerRoot.editing,"Back did not finish editing")
       centerRoot.configure()
 

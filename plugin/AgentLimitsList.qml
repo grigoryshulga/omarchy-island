@@ -15,13 +15,6 @@ Column {
   property string beforeId: ""
   property point pointerPosition: Qt.point(0, 0)
   property bool canceled: false
-  signal editProvider(string id)
-  function focusProvider(id) {
-    for (var i = 0; i < groups.count; i++) {
-      var group = groups.itemAt(i)
-      if (!id || group.providerId === id) { group.focusEditor(); return }
-    }
-  }
 
   function cancelDrag() {
     if (!draggingId) return false
@@ -96,8 +89,6 @@ Column {
       editingPins: root.editing
       strings: root.strings
       feedback: root.feedback
-      onEditRequested: root.editProvider(providerId)
-      onMoveRequested: direction => root.moveBy(providerId, direction)
       opacity: drag.active && !root.canceled ? 0.65 : 1
       z: drag.active ? 1 : 0
       transform: Translate { y: drag.active && !root.canceled ? drag.translation.y : 0 }
