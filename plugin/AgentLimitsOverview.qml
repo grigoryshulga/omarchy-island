@@ -75,7 +75,7 @@ Column {
   UI.DataState {
     visible:!root.centerOpen && !root.rows.length
     width:parent.width
-    kind:root.backend && root.backend.busy ? "loading" : root.backend && root.backend.error ? "error" : "empty"
+    kind:root.backend && (root.backend.busy || (root.backend.cache && root.backend.cache.state === "loading")) ? "loading" : root.backend && root.backend.error ? "error" : "empty"
     title:root.strings.t(kind==="error" ? "limits.error" : kind==="loading" ? "limits.loading" : "limits.quiet")
     feedback:root.feedback
     actionText:kind==="error" && root.expanded ? root.strings.t("limits.refresh") : ""

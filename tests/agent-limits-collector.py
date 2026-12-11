@@ -914,5 +914,82 @@ class IslandAggregateTests(unittest.TestCase):
         self.assertEqual(day["unpricedTokens"], 40)
         self.assertEqual(day["cost"], 1.0)
 
+
+class SyncSpeedAndStabilityTests(unittest.TestCase):
+    setUp = ProviderSettingsTests.setUp
+
+    def test_incremental_ledger_cache_skips_unchanged_and_re_parses_modified(self):
+        path = MODULE.CODEX_SESSIONS / "2026" / "12" / "11" / "rollout-cached.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        stamp = MODULE.dt.datetime.now().astimezone().astimezone(MODULE.dt.timezone.utc).isoformat().replace("+00:00", "Z")
+        line1 = json.dumps({"type": "token_usage_record", "timestamp": stamp,
+                            "payload": {"usage": {"input_tokens": 500, "cached_input_tokens": 0, "output_tokens": 100}}})
+        path.write_text(line1 + "\n")
+        pricing = {"pricing": {}}
+        cache = MODULE.load_ledger_cache(pricing["pricing"])
+        first = MODULE.codex_ledger(pricing, cache)["codex"]
+        self.assertEqual(first["total"]["tokens"], 600)
+        self.assertTrue(cache["_dirty"])
+        MODULE.save_ledger_cache(cache)
+
+        reloaded = MODULE.load_ledger_cache(pricing["pricing"])
+        with patch.object(MODULE, "_parse_codex_file", side_effect=AssertionError("unchanged file must use cache")):
+            second = MODULE.codex_ledger(pricing, reloaded)["codex"]
+        self.assertEqual(second["total"]["tokens"], 600)
+        self.assertEqual(second["total"]["sessions"], 1)
+        self.assertFalse(reloaded["_dirty"])
+
+        # Appending a turn changes file size/mtime and must re-parse.
+        path.write_text(line1 + "\n" + line1 + "\n")
+        third = MODULE.codex_ledger(pricing, reloaded)["codex"]
+        self.assertEqual(third["total"]["tokens"], 1200)
+        self.assertTrue(reloaded["_dirty"])
+
+    def test_native_provider_preserves_previous_limits_when_probe_fails(self):
+        prev_limits = [MODULE.limit_row("Weekly (7-day)", 42.0, "2099-01-01T00:00:00+00:00")]
+        previous = {"id": "codex", "limits": prev_limits, "plan": "Plus",
+                    "limitsSource": "live", "limitsCheckedAt": 1792900000000, "syncedAt": 1792900000000}
+        provider = MODULE.native_provider("codex", {"pricing": {}}, None, previous,
+                                          live_result=([], "", "Codex did not answer the limits check"))
+        self.assertEqual(provider["limits"], prev_limits)
+        self.assertEqual(provider["plan"], "Plus")
+        self.assertEqual(provider["limitsCheckedAt"], 1792900000000)
+        self.assertTrue(provider["stale"])
+        self.assertIn("Codex did not answer", provider["error"])
+        self.assertEqual(provider["status"], "ready")
+
+    def test_request_json_retries_transient_503_once(self):
+        attempts = {"count": 0}
+        def fake_open(*args, **kwargs):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise HTTPError("https://api.deepseek.com/user/balance", 503, "busy", {}, io.BytesIO(b""))
+            return io.BytesIO(b'{"is_available": true, "balance_infos": []}')
+        with patch.object(MODULE.urllib.request, "build_opener") as opener, \
+             patch.object(MODULE.time, "sleep") as sleep:
+            opener.return_value.open.side_effect = fake_open
+            result = MODULE.request_json("https://api.deepseek.com/user/balance", {})
+        self.assertTrue(result["is_available"])
+        self.assertEqual(attempts["count"], 2)
+        sleep.assert_called_once()
+
+    def test_request_json_does_not_retry_429(self):
+        with patch.object(MODULE.urllib.request, "build_opener") as opener, \
+             patch.object(MODULE.time, "sleep") as sleep:
+            opener.return_value.open.side_effect = HTTPError("https://api.deepseek.com/user/balance", 429, "limit", {"Retry-After": "60"}, io.BytesIO(b""))
+            with self.assertRaises(MODULE.SyncError) as err:
+                MODULE.request_json("https://api.deepseek.com/user/balance", {})
+        self.assertEqual(err.exception.retry_after, 60)
+        self.assertEqual(opener.return_value.open.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_sync_skips_disabled_ledgers(self):
+        MODULE.CONFIG.write_text(json.dumps({"providers": {p: {"enabled": p == "gemini"} for p in MODULE.PROVIDERS}}))
+        with patch.object(MODULE, "claude_ledger", side_effect=AssertionError("claude disabled")), \
+             patch.object(MODULE, "codex_ledger", side_effect=AssertionError("codex disabled")):
+            result = MODULE.sync()
+        self.assertEqual([p["id"] for p in result["providers"]], ["gemini"])
+
+
 if __name__ == "__main__":
     unittest.main()

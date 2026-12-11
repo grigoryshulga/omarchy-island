@@ -10,6 +10,7 @@ import argparse
 import concurrent.futures
 import datetime as dt
 import fcntl
+import hashlib
 import json
 import select
 import math
@@ -53,14 +54,17 @@ CLAUDE_PROJECTS = HOME / ".claude" / "projects"
 CODEX_SESSIONS = HOME / ".codex" / "sessions"
 ENV_FILES = tuple(CONFIG_HOME / "omarchy" / name for name in ("jira.env", "litellm.env", "agent-limits.env"))
 RUNTIME_DIR = Path(f"/run/user/{os.getuid()}/omarchy-agent-limits")
-TIMEOUT = 15
+TIMEOUT = 10
+HTTP_RETRIES = 1
+HTTP_RETRY_DELAY = 0.35
+LEDGER_CACHE_VERSION = 1
 # Claude Code and Codex publish their own rate limits, so the plugin reads them
 # from the source rather than from Omarchy's snapshot of it: a snapshot that the
 # updater did not refresh shows a window that already reset.
 CLAUDE_CONFIG = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude")
 CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 CLAUDE_BETA = "oauth-2025-04-20"
-CODEX_RPC_TIMEOUT = 7
+CODEX_RPC_TIMEOUT = 10
 # Neither probe is free: starting the app-server syncs its plugin list and runs
 # a git fetch, and Anthropic rate-limits its usage endpoint readily. A popup
 # reopened a minute later must not repeat either, so a recent answer is reused
@@ -693,39 +697,61 @@ def native_limits(provider_id: str, now: float | None = None) -> tuple[list[dict
 
 
 def native_provider(provider_id: str, config: dict[str, Any],
-                    ledger: dict[str, Any] | None = None) -> dict[str, Any]:
+                    ledger: dict[str, Any] | None = None,
+                    previous: dict[str, Any] | None = None,
+                    live_result: tuple[list[dict[str, Any]], str, str] | None = None) -> dict[str, Any]:
     provider = empty_provider(provider_id)
     record = read_json(AGENT_RECORDS / f"{provider_id}.json", {})
     record = record if isinstance(record, dict) else {}
     # The agent's own rate limits are asked for directly. Omarchy's record is a
     # snapshot of the same numbers, and a snapshot the updater did not refresh
     # still describes a window that has already reset.
-    live_limits, live_plan, limits_error = native_limits(provider_id)
+    live_limits, live_plan, limits_error = live_result if live_result is not None else native_limits(provider_id)
     probe_state = live_limits_state().get(provider_id)
     if live_limits and isinstance(probe_state, dict):
         # When the number was read, not when it was written: a card that shows
         # "checked 2 min ago" makes a frozen-looking limit explainable.
         provider["limitsCheckedAt"] = int(number(probe_state.get("fetchedAt")) * 1000)
-    if not record and not live_limits and not ledger:
+    prev = previous if isinstance(previous, dict) else {}
+    prev_limits = prev.get("limits") if isinstance(prev.get("limits"), list) and prev.get("limits") else []
+    if not record and not live_limits and not ledger and not prev_limits:
         provider["status"] = "unavailable"
         provider["error"] = limits_error or "Omarchy agent record is not available yet"
         return provider
-    provider["plan"] = live_plan or bounded_text(record.get("tierLabel"), 40)
+    provider["plan"] = live_plan or bounded_text(record.get("tierLabel"), 40) or bounded_text(prev.get("plan"), 40)
     if live_limits:
         provider["limits"] = live_limits
         provider["limitsSource"] = "live"
         provider["syncedAt"] = int(time.time() * 1000)
     else:
         provider["limits"] = record_limits(record)
-        provider["limitsSource"] = "record" if provider["limits"] else ""
-        provider["syncedAt"] = integer(record.get("limitsFetchedAt")) or int(number(record.get("updatedAt")) * 1000)
-        if isinstance(record.get("updatedAt"), str):
-            try:
-                provider["syncedAt"] = int(dt.datetime.fromisoformat(record["updatedAt"]).timestamp() * 1000)
-            except ValueError:
-                pass
-        provider["stale"] = bool(record.get("limitsStale")) or bool(provider["limits"])
-        if not provider["limits"]:
+        if provider["limits"]:
+            provider["limitsSource"] = "record"
+            provider["syncedAt"] = integer(record.get("limitsFetchedAt")) or int(number(record.get("updatedAt")) * 1000)
+            if isinstance(record.get("updatedAt"), str):
+                try:
+                    provider["syncedAt"] = int(dt.datetime.fromisoformat(record["updatedAt"]).timestamp() * 1000)
+                except ValueError:
+                    pass
+            provider["stale"] = bool(record.get("limitsStale")) or bool(provider["limits"])
+        elif prev_limits:
+            # Preserve the last known live/cached limits on transient failure so
+            # pinned quota windows do not vanish from Overview.
+            provider["limits"] = prev_limits
+            provider["limitsSource"] = bounded_text(prev.get("limitsSource"), 20)
+            provider["limitsCheckedAt"] = integer(prev.get("limitsCheckedAt"))
+            provider["syncedAt"] = integer(prev.get("syncedAt"))
+            provider["stale"] = True
+            provider["error"] = limits_error or bounded_text(record.get("usageStatusText"))
+        else:
+            provider["limitsSource"] = ""
+            provider["syncedAt"] = integer(record.get("limitsFetchedAt")) or int(number(record.get("updatedAt")) * 1000)
+            if isinstance(record.get("updatedAt"), str):
+                try:
+                    provider["syncedAt"] = int(dt.datetime.fromisoformat(record["updatedAt"]).timestamp() * 1000)
+                except ValueError:
+                    pass
+            provider["stale"] = bool(record.get("limitsStale"))
             provider["error"] = limits_error or bounded_text(record.get("usageStatusText"))
     if ledger and (integer(ledger["total"].get("tokens")) > 0 or integer(ledger["total"].get("requests")) > 0):
         # The CLI's own session logs are the freshest local record of what was
@@ -872,6 +898,80 @@ def empty_harness_ledger() -> dict[str, Any]:
     return {"days": {}, "models": {}, "total": empty_metrics(), "hours": {}}
 
 
+def pricing_signature(pricing: dict[str, Any]) -> str:
+    encoded = json.dumps(pricing or {}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()[:16]
+
+
+def ledger_cache_path() -> Path:
+    return CACHE.parent / "ledger-cache.json"
+
+
+def load_ledger_cache(pricing: dict[str, Any]) -> dict[str, Any]:
+    today = dt.date.today().isoformat()
+    signature = pricing_signature(pricing)
+    raw = read_json(ledger_cache_path(), {})
+    if (isinstance(raw, dict)
+            and raw.get("version") == LEDGER_CACHE_VERSION
+            and raw.get("pricing") == signature
+            and raw.get("day") == today
+            and isinstance(raw.get("kinds"), dict)):
+        kinds = {k: (raw["kinds"].get(k) if isinstance(raw["kinds"].get(k), dict) else {})
+                 for k in ("claude", "codex", "pi")}
+        return {"version": LEDGER_CACHE_VERSION, "pricing": signature, "day": today, "kinds": kinds, "_dirty": False}
+    return {"version": LEDGER_CACHE_VERSION, "pricing": signature, "day": today,
+            "kinds": {"claude": {}, "codex": {}, "pi": {}}, "_dirty": False}
+
+
+def save_ledger_cache(cache: dict[str, Any]) -> None:
+    if not cache.get("_dirty"):
+        return
+    payload = {"version": cache["version"], "pricing": cache["pricing"],
+               "day": cache["day"], "kinds": cache["kinds"]}
+    try:
+        atomic_json(ledger_cache_path(), payload)
+    except OSError:
+        pass
+
+
+def serialize_bucket(bucket: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "days": bucket.get("days") or {},
+        "models": bucket.get("models") or {},
+        "total": bucket.get("total") or empty_metrics(),
+        "hours": {str(h): m for h, m in (bucket.get("hours") or {}).items()},
+        "modelDays": bucket.get("modelDays") or {},
+        "modelHours": {str(h): m for h, m in (bucket.get("modelHours") or {}).items()},
+    }
+
+
+def hydrate_bucket(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return empty_harness_ledger()
+    hours = {}
+    for key, metrics in (raw.get("hours") or {}).items():
+        if isinstance(metrics, dict):
+            try:
+                hours[int(key)] = metrics
+            except (TypeError, ValueError):
+                pass
+    model_hours = {}
+    for key, models in (raw.get("modelHours") or {}).items():
+        if isinstance(models, dict):
+            try:
+                model_hours[int(key)] = models
+            except (TypeError, ValueError):
+                pass
+    return {
+        "days": raw.get("days") if isinstance(raw.get("days"), dict) else {},
+        "models": raw.get("models") if isinstance(raw.get("models"), dict) else {},
+        "total": raw.get("total") if isinstance(raw.get("total"), dict) else empty_metrics(),
+        "hours": hours,
+        "modelDays": raw.get("modelDays") if isinstance(raw.get("modelDays"), dict) else {},
+        "modelHours": model_hours,
+    }
+
+
 def add_turn(bucket: dict[str, Any], model: str, metrics: dict[str, Any], moment: dt.datetime,
              pricing: dict[str, Any], recorded: float = -1.0) -> None:
     """Attribute one billable turn to its model, day and hour."""
@@ -889,7 +989,45 @@ def add_turn(bucket: dict[str, Any], model: str, metrics: dict[str, Any], moment
         merge_metrics(bucket["hours"].setdefault(moment.hour, empty_metrics()), metrics)
 
 
-def claude_ledger(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def _parse_claude_file(path: Path, pricing: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    file_bucket = empty_harness_ledger()
+    file_sessions: set[str] = set()
+    try:
+        handle = path.open(encoding="utf-8", errors="replace")
+    except OSError:
+        return file_bucket, []
+    with handle:
+        for line in handle:
+            if '"assistant"' not in line:
+                continue
+            try:
+                item = json.loads(line)
+            except (json.JSONDecodeError, TypeError):
+                continue
+            message = item.get("message") if isinstance(item, dict) else None
+            if not isinstance(message, dict) or message.get("role") != "assistant":
+                continue
+            model = bounded_text(message.get("model"), 120)
+            # Claude Code writes "<synthetic>" for its own error placeholders.
+            if not model or model.startswith("<"):
+                continue
+            usage = message.get("usage") if isinstance(message.get("usage"), dict) else {}
+            metrics = metrics_from_usage({"inputTokens": usage.get("input_tokens"),
+                                          "outputTokens": usage.get("output_tokens"),
+                                          "cacheReadInputTokens": usage.get("cache_read_input_tokens"),
+                                          "cacheCreationInputTokens": usage.get("cache_creation_input_tokens")},
+                                         requests=1)
+            if integer(metrics["tokens"]) <= 0:
+                continue
+            moment = pi_local_timestamp(item.get("timestamp"))
+            if not moment:
+                continue
+            add_turn(file_bucket, model, metrics, moment, pricing)
+            file_sessions.add(bounded_text(item.get("sessionId"), 80) or path.stem)
+    return file_bucket, sorted(file_sessions)
+
+
+def claude_ledger(config: dict[str, Any], cache: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     """Claude Code's own session logs, priced locally.
 
     Omarchy's claude record is only as fresh as its updater; the CLI appends a
@@ -904,44 +1042,92 @@ def claude_ledger(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
         paths = sorted(CLAUDE_PROJECTS.rglob("*.jsonl"))
     except OSError:
         return {"claude": bucket}
+    kind_cache = cache["kinds"].setdefault("claude", {}) if cache is not None else None
+    seen_keys: set[str] = set()
     for path in paths:
-        try:
-            handle = path.open(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        with handle:
-            for line in handle:
-                if '"assistant"' not in line:
-                    continue
-                try:
-                    item = json.loads(line)
-                except (json.JSONDecodeError, TypeError):
-                    continue
-                message = item.get("message") if isinstance(item, dict) else None
-                if not isinstance(message, dict) or message.get("role") != "assistant":
-                    continue
-                model = bounded_text(message.get("model"), 120)
-                # Claude Code writes "<synthetic>" for its own error placeholders.
-                if not model or model.startswith("<"):
-                    continue
-                usage = message.get("usage") if isinstance(message.get("usage"), dict) else {}
-                metrics = metrics_from_usage({"inputTokens": usage.get("input_tokens"),
-                                              "outputTokens": usage.get("output_tokens"),
-                                              "cacheReadInputTokens": usage.get("cache_read_input_tokens"),
-                                              "cacheCreationInputTokens": usage.get("cache_creation_input_tokens")},
-                                             requests=1)
-                if integer(metrics["tokens"]) <= 0:
-                    continue
-                moment = pi_local_timestamp(item.get("timestamp"))
-                if not moment:
-                    continue
-                add_turn(bucket, model, metrics, moment, pricing)
-                sessions.add(bounded_text(item.get("sessionId"), 80) or path.stem)
+        key = str(path)
+        seen_keys.add(key)
+        entry = None
+        if kind_cache is not None:
+            try:
+                info = path.stat()
+            except OSError:
+                continue
+            cached = kind_cache.get(key)
+            if (isinstance(cached, dict)
+                    and cached.get("mtimeNs") == info.st_mtime_ns
+                    and cached.get("size") == info.st_size):
+                entry = cached
+            else:
+                file_bucket, file_sessions = _parse_claude_file(path, pricing)
+                entry = {"mtimeNs": info.st_mtime_ns, "size": info.st_size,
+                         "sessions": file_sessions, "bucket": serialize_bucket(file_bucket)}
+                kind_cache[key] = entry
+                cache["_dirty"] = True
+            merge_ledger(bucket, hydrate_bucket(entry.get("bucket")))
+            sessions.update(s for s in entry.get("sessions", []) if isinstance(s, str))
+        else:
+            file_bucket, file_sessions = _parse_claude_file(path, pricing)
+            merge_ledger(bucket, file_bucket)
+            sessions.update(file_sessions)
+    if kind_cache is not None:
+        stale_keys = [k for k in kind_cache if k not in seen_keys]
+        if stale_keys:
+            for k in stale_keys:
+                kind_cache.pop(k, None)
+            cache["_dirty"] = True
     bucket["total"]["sessions"] = len(sessions)
     return {"claude": bucket}
 
 
-def codex_ledger(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def _parse_codex_file(path: Path, pricing: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    file_bucket = empty_harness_ledger()
+    file_sessions: set[str] = set()
+    try:
+        handle = path.open(encoding="utf-8", errors="replace")
+    except OSError:
+        return file_bucket, []
+    model = ""
+    with handle:
+        for line in handle:
+            # Full JSON parsing of 260 MB of rollout history costs more than
+            # the check itself; only two record kinds matter here.
+            if '"token_usage_record"' not in line and '"turn_context"' not in line:
+                continue
+            try:
+                item = json.loads(line)
+            except (json.JSONDecodeError, TypeError):
+                continue
+            kind = item.get("type") if isinstance(item, dict) else None
+            payload = item.get("payload") if isinstance(item, dict) else None
+            if not isinstance(payload, dict):
+                continue
+            if kind == "turn_context":
+                model = bounded_text(payload.get("model"), 120) or model
+                continue
+            if kind != "token_usage_record":
+                continue
+            usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+            # Codex counts cached input inside input_tokens; the pricing
+            # table prices it separately, so subtract it here.
+            cached = integer(usage.get("cached_input_tokens"))
+            billable_input = max(0, integer(usage.get("input_tokens")) - cached)
+            metrics = metrics_from_usage({"inputTokens": billable_input,
+                                          "outputTokens": usage.get("output_tokens"),
+                                          "cacheReadInputTokens": cached,
+                                          "cacheWriteInputTokens": usage.get("cache_write_input_tokens")},
+                                         requests=1)
+            if integer(metrics["tokens"]) <= 0:
+                continue
+            moment = pi_local_timestamp(item.get("timestamp"))
+            if not moment:
+                continue
+            add_turn(file_bucket, model or "codex-unknown", metrics, moment, pricing)
+            file_sessions.add(path.stem)
+    return file_bucket, sorted(file_sessions)
+
+
+def codex_ledger(config: dict[str, Any], cache: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     """Codex rollout logs: one token_usage_record per API response."""
     bucket = empty_harness_ledger()
     pricing = config.get("pricing", {})
@@ -952,48 +1138,39 @@ def codex_ledger(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
         paths = sorted(CODEX_SESSIONS.rglob("rollout-*.jsonl"))
     except OSError:
         return {"codex": bucket}
+    kind_cache = cache["kinds"].setdefault("codex", {}) if cache is not None else None
+    seen_keys: set[str] = set()
     for path in paths:
-        try:
-            handle = path.open(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        model = ""
-        with handle:
-            for line in handle:
-                # Full JSON parsing of 260 MB of rollout history costs more than
-                # the check itself; only two record kinds matter here.
-                if '"token_usage_record"' not in line and '"turn_context"' not in line:
-                    continue
-                try:
-                    item = json.loads(line)
-                except (json.JSONDecodeError, TypeError):
-                    continue
-                kind = item.get("type") if isinstance(item, dict) else None
-                payload = item.get("payload") if isinstance(item, dict) else None
-                if not isinstance(payload, dict):
-                    continue
-                if kind == "turn_context":
-                    model = bounded_text(payload.get("model"), 120) or model
-                    continue
-                if kind != "token_usage_record":
-                    continue
-                usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
-                # Codex counts cached input inside input_tokens; the pricing
-                # table prices it separately, so subtract it here.
-                cached = integer(usage.get("cached_input_tokens"))
-                billable_input = max(0, integer(usage.get("input_tokens")) - cached)
-                metrics = metrics_from_usage({"inputTokens": billable_input,
-                                              "outputTokens": usage.get("output_tokens"),
-                                              "cacheReadInputTokens": cached,
-                                              "cacheWriteInputTokens": usage.get("cache_write_input_tokens")},
-                                             requests=1)
-                if integer(metrics["tokens"]) <= 0:
-                    continue
-                moment = pi_local_timestamp(item.get("timestamp"))
-                if not moment:
-                    continue
-                add_turn(bucket, model or "codex-unknown", metrics, moment, pricing)
-                sessions.add(path.stem)
+        key = str(path)
+        seen_keys.add(key)
+        if kind_cache is not None:
+            try:
+                info = path.stat()
+            except OSError:
+                continue
+            cached = kind_cache.get(key)
+            if (isinstance(cached, dict)
+                    and cached.get("mtimeNs") == info.st_mtime_ns
+                    and cached.get("size") == info.st_size):
+                entry = cached
+            else:
+                file_bucket, file_sessions = _parse_codex_file(path, pricing)
+                entry = {"mtimeNs": info.st_mtime_ns, "size": info.st_size,
+                         "sessions": file_sessions, "bucket": serialize_bucket(file_bucket)}
+                kind_cache[key] = entry
+                cache["_dirty"] = True
+            merge_ledger(bucket, hydrate_bucket(entry.get("bucket")))
+            sessions.update(s for s in entry.get("sessions", []) if isinstance(s, str))
+        else:
+            file_bucket, file_sessions = _parse_codex_file(path, pricing)
+            merge_ledger(bucket, file_bucket)
+            sessions.update(file_sessions)
+    if kind_cache is not None:
+        stale_keys = [k for k in kind_cache if k not in seen_keys]
+        if stale_keys:
+            for k in stale_keys:
+                kind_cache.pop(k, None)
+            cache["_dirty"] = True
     bucket["total"]["sessions"] = len(sessions)
     return {"codex": bucket}
 
@@ -1006,7 +1183,45 @@ def pi_usage_cost(usage: dict[str, Any]) -> float:
     return -1.0
 
 
-def pi_ledger(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def _parse_pi_file(path: Path, pricing: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    per_provider: dict[str, dict[str, Any]] = {}
+    try:
+        handle = path.open(encoding="utf-8", errors="replace")
+    except OSError:
+        return per_provider
+    with handle:
+        for line in handle:
+            if '"assistant"' not in line:
+                continue
+            try:
+                item = json.loads(line)
+            except (json.JSONDecodeError, TypeError):
+                continue
+            message = item.get("message") if isinstance(item, dict) else None
+            if not isinstance(message, dict) or message.get("role") != "assistant":
+                continue
+            provider_id = PI_PROVIDERS.get(bounded_text(message.get("provider"), 40).strip().lower())
+            if not provider_id:
+                continue
+            usage = message.get("usage") if isinstance(message.get("usage"), dict) else {}
+            tokens = integer(usage.get("totalTokens"))
+            recorded = pi_usage_cost(usage)
+            if tokens <= 0 and recorded <= 0:
+                # Aborted or empty turn: not a billable request.
+                continue
+            metrics = metrics_from_usage(usage, requests=1)
+            if tokens > 0:
+                metrics["tokens"] = tokens
+            model = bounded_text(message.get("model") or "unknown", 120)
+            moment = pi_local_timestamp(item.get("timestamp"))
+            if not moment:
+                continue
+            bucket = per_provider.setdefault(provider_id, empty_harness_ledger())
+            add_turn(bucket, model, metrics, moment, pricing, recorded)
+    return per_provider
+
+
+def pi_ledger(config: dict[str, Any], cache: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     """Usage recorded by pi session logs for accounts we can only see locally.
 
     DeepSeek has no usage API, so the harness log is the only record of what
@@ -1024,40 +1239,43 @@ def pi_ledger(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
         paths = sorted(PI_SESSIONS.rglob("*.jsonl"))
     except OSError:
         return result
+    kind_cache = cache["kinds"].setdefault("pi", {}) if cache is not None else None
+    seen_keys: set[str] = set()
     for path in paths:
-        try:
-            handle = path.open(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        with handle:
-            for line in handle:
-                if '"assistant"' not in line:
-                    continue
-                try:
-                    item = json.loads(line)
-                except (json.JSONDecodeError, TypeError):
-                    continue
-                message = item.get("message") if isinstance(item, dict) else None
-                if not isinstance(message, dict) or message.get("role") != "assistant":
-                    continue
-                provider_id = PI_PROVIDERS.get(bounded_text(message.get("provider"), 40).strip().lower())
-                if not provider_id:
-                    continue
-                usage = message.get("usage") if isinstance(message.get("usage"), dict) else {}
-                tokens = integer(usage.get("totalTokens"))
-                recorded = pi_usage_cost(usage)
-                if tokens <= 0 and recorded <= 0:
-                    # Aborted or empty turn: not a billable request.
-                    continue
-                metrics = metrics_from_usage(usage, requests=1)
-                if tokens > 0:
-                    metrics["tokens"] = tokens
-                model = bounded_text(message.get("model") or "unknown", 120)
-                moment = pi_local_timestamp(item.get("timestamp"))
-                if not moment:
-                    continue
-                add_turn(result[provider_id], model, metrics, moment, pricing, recorded)
-                sessions[provider_id].add(path.name)
+        key = str(path)
+        seen_keys.add(key)
+        if kind_cache is not None:
+            try:
+                info = path.stat()
+            except OSError:
+                continue
+            cached = kind_cache.get(key)
+            if (isinstance(cached, dict)
+                    and cached.get("mtimeNs") == info.st_mtime_ns
+                    and cached.get("size") == info.st_size
+                    and isinstance(cached.get("providers"), dict)):
+                providers_data = cached["providers"]
+            else:
+                parsed = _parse_pi_file(path, pricing)
+                providers_data = {pid: serialize_bucket(b) for pid, b in parsed.items()}
+                kind_cache[key] = {"mtimeNs": info.st_mtime_ns, "size": info.st_size, "providers": providers_data}
+                cache["_dirty"] = True
+            for provider_id, raw_bucket in providers_data.items():
+                if provider_id in result:
+                    merge_ledger(result[provider_id], hydrate_bucket(raw_bucket))
+                    sessions[provider_id].add(path.name)
+        else:
+            parsed = _parse_pi_file(path, pricing)
+            for provider_id, file_bucket in parsed.items():
+                if provider_id in result:
+                    merge_ledger(result[provider_id], file_bucket)
+                    sessions[provider_id].add(path.name)
+    if kind_cache is not None:
+        stale_keys = [k for k in kind_cache if k not in seen_keys]
+        if stale_keys:
+            for k in stale_keys:
+                kind_cache.pop(k, None)
+            cache["_dirty"] = True
     for provider_id, bucket in result.items():
         bucket["total"]["sessions"] = len(sessions[provider_id])
     return result
@@ -1273,23 +1491,33 @@ def request_json(url: str, headers: dict[str, str]) -> dict[str, Any]:
         raise SyncError("refused an untrusted provider endpoint")
     request = urllib.request.Request(url, headers={**headers, "Accept": "application/json", "User-Agent": USER_AGENT})
     opener = urllib.request.build_opener(NoRedirect())
-    try:
-        with opener.open(request, timeout=TIMEOUT) as response:
-            raw = response.read(1_000_001)
-            if len(raw) > 1_000_000:
-                raise SyncError("provider response was too large")
-            return json.loads(raw)
-    except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
-            raise SyncError("authentication failed or subscription is inactive") from exc
-        if exc.code == 429:
-            # Anthropic names the wait in Retry-After; honouring it is the
-            # difference between backing off and being locked out for longer.
-            raise SyncError("provider rate-limited the usage check",
-                            number((exc.headers or {}).get("Retry-After"), 0)) from exc
-        raise SyncError(f"provider returned HTTP {exc.code}") from exc
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise SyncError("provider usage endpoint is unavailable") from exc
+    for attempt in range(HTTP_RETRIES + 1):
+        try:
+            with opener.open(request, timeout=TIMEOUT) as response:
+                raw = response.read(1_000_001)
+                if len(raw) > 1_000_000:
+                    raise SyncError("provider response was too large")
+                return json.loads(raw)
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                raise SyncError("authentication failed or subscription is inactive") from exc
+            if exc.code == 429:
+                # Anthropic names the wait in Retry-After; honouring it is the
+                # difference between backing off and being locked out for longer.
+                raise SyncError("provider rate-limited the usage check",
+                                number((exc.headers or {}).get("Retry-After"), 0)) from exc
+            if exc.code in (502, 503, 504) and attempt < HTTP_RETRIES:
+                time.sleep(HTTP_RETRY_DELAY)
+                continue
+            raise SyncError(f"provider returned HTTP {exc.code}") from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            if attempt < HTTP_RETRIES:
+                time.sleep(HTTP_RETRY_DELAY)
+                continue
+            raise SyncError("provider usage endpoint is unavailable") from exc
+        except json.JSONDecodeError as exc:
+            raise SyncError("provider usage endpoint is unavailable") from exc
+    raise SyncError("provider usage endpoint is unavailable")
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -1495,7 +1723,7 @@ def collect_catalog_provider(provider_id: str, key: str, region: str = "global")
 
 def preserve_on_error(fresh: dict[str, Any], previous: dict[str, Any], message: str) -> None:
     # Keep local metrics from this run, but retain last-known remote limits.
-    for field in ("limits", "balance", "plan"):
+    for field in ("limits", "balance", "plan", "limitsSource", "limitsCheckedAt"):
         if previous.get(field):
             fresh[field] = previous[field]
     fresh["stale"] = True
@@ -1508,17 +1736,33 @@ def sync() -> dict[str, Any]:
     config = load_config()
     previous_cache = read_json(CACHE, empty_cache())
     previous = {p.get("id"): p for p in previous_cache.get("providers", []) if isinstance(p, dict)}
-    ledger = opencode_ledger(config)
-    # OpenCode's database and pi's session logs are different traffic, so the
-    # two ledgers add up instead of replacing one another.
-    for provider_id, bucket in pi_ledger(config).items():
-        merge_ledger(ledger[provider_id], bucket)
-    native_ledgers = {**claude_ledger(config), **codex_ledger(config)}
+    ordered = [p for p in provider_order(config) if config["providers"][p].get("enabled", True)]
+    enabled = set(ordered)
+    need_api_ledgers = bool(enabled & set(API_PROVIDERS))
+    ledger_cache = load_ledger_cache(config.get("pricing", {}))
     keys, credential_errors = credentials(config)
-    output = []
+
+    ledger: dict[str, dict[str, Any]] = {p: empty_harness_ledger() for p in API_PROVIDERS}
+    native_ledgers: dict[str, dict[str, Any]] = {}
+    native_live: dict[str, tuple[list[dict[str, Any]], str, str]] = {}
     remote_results: dict[str, Any] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-        futures = {}
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        ledger_futures: dict[str, concurrent.futures.Future] = {}
+        if need_api_ledgers:
+            ledger_futures["opencode"] = pool.submit(opencode_ledger, config)
+            ledger_futures["pi"] = pool.submit(pi_ledger, config, ledger_cache)
+        if "claude" in enabled:
+            ledger_futures["claude"] = pool.submit(claude_ledger, config, ledger_cache)
+        if "codex" in enabled:
+            ledger_futures["codex"] = pool.submit(codex_ledger, config, ledger_cache)
+
+        native_futures: dict[concurrent.futures.Future, str] = {}
+        for native_id in ("claude", "codex"):
+            if native_id in enabled:
+                native_futures[pool.submit(native_limits, native_id)] = native_id
+
+        futures: dict[concurrent.futures.Future, str] = {}
         if "opencode-go" in keys:
             futures[pool.submit(collect_opencode, keys["opencode-go"])] = "opencode-go"
         if "zai" in keys:
@@ -1528,6 +1772,25 @@ def sync() -> dict[str, Any]:
         for new_id in ("openrouter", "kimi-code", "moonshot", "minimax"):
             if new_id in keys:
                 futures[pool.submit(catalog_probe, new_id, keys[new_id], config["providers"][new_id].get("region", "global"))] = new_id
+
+        if "opencode" in ledger_futures:
+            ledger = ledger_futures["opencode"].result()
+        if "pi" in ledger_futures:
+            # OpenCode's database and pi's session logs are different traffic, so the
+            # two ledgers add up instead of replacing one another.
+            for provider_id, bucket in ledger_futures["pi"].result().items():
+                merge_ledger(ledger[provider_id], bucket)
+        for native_id in ("claude", "codex"):
+            if native_id in ledger_futures:
+                native_ledgers.update(ledger_futures[native_id].result())
+
+        for future in concurrent.futures.as_completed(native_futures):
+            native_id = native_futures[future]
+            try:
+                native_live[native_id] = future.result()
+            except Exception:
+                native_live[native_id] = ([], "", "unexpected provider response")
+
         for future in concurrent.futures.as_completed(futures):
             provider_id = futures[future]
             try:
@@ -1536,11 +1799,14 @@ def sync() -> dict[str, Any]:
                 remote_results[provider_id] = exc
             except Exception:
                 remote_results[provider_id] = SyncError("unexpected provider response")
-    for provider_id in provider_order(config):
-        if not config["providers"][provider_id].get("enabled", True):
-            continue
+
+    save_ledger_cache(ledger_cache)
+
+    output = []
+    for provider_id in ordered:
         if provider_id in ("claude", "codex"):
-            provider = native_provider(provider_id, config, native_ledgers.get(provider_id))
+            provider = native_provider(provider_id, config, native_ledgers.get(provider_id),
+                                       previous.get(provider_id), native_live.get(provider_id))
         else:
             provider = empty_provider(provider_id)
             apply_ledger(provider, ledger.get(provider_id, empty_harness_ledger()))
