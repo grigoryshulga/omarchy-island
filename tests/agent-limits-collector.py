@@ -1025,6 +1025,46 @@ class AntigravityCollectorTests(unittest.TestCase):
         self.assertTrue(limits[2]["exhausted"])
         self.assertEqual(limits[0]["resetsAt"], "2099-01-08T00:00:00+00:00")
 
+    def test_antigravity_real_payload_normalizes_labels_and_ignores_epoch_zero_reset(self):
+        payload = {
+            "status": "SUCCESS",
+            "command": {
+                "name": "usage",
+                "data": {
+                    "groups": [
+                        {
+                            "name": "Gemini Models",
+                            "buckets": [
+                                {"id": "gemini-weekly", "name": "Weekly Limit Remaining", "window": "weekly",
+                                 "remaining_fraction": 0.1685, "reset_time": "2099-12-13T12:11:48Z"},
+                                {"id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h",
+                                 "remaining_fraction": 0.9286, "reset_time": "2099-12-11T18:27:15Z"},
+                            ],
+                        },
+                        {
+                            "name": "Claude and GPT models",
+                            "buckets": [
+                                {"id": "3p-weekly", "name": "Weekly Limit Remaining", "window": "weekly",
+                                 "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"},
+                                {"id": "3p-5h", "name": "Five Hour Limit Remaining", "window": "5h",
+                                 "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"},
+                            ],
+                        },
+                    ],
+                },
+            },
+        }
+        limits, _ = MODULE.antigravity_limits(payload)
+        self.assertEqual(
+            [r["label"] for r in limits],
+            ["Gemini · Weekly (7-day)", "Gemini · Session (5-hour)",
+             "Claude & GPT · Weekly (7-day)", "Claude & GPT · Session (5-hour)"],
+        )
+        self.assertAlmostEqual(limits[0]["remaining"], 16.85, places=2)
+        self.assertEqual(limits[0]["resetsAt"], "2099-12-13T12:11:48+00:00")
+        self.assertAlmostEqual(limits[2]["remaining"], 100.0)
+        self.assertEqual(limits[2]["resetsAt"], "")
+
     def test_antigravity_sign_in_error_is_safe_and_explicit(self):
         class Result:
             returncode = 0

@@ -65,7 +65,7 @@ CLAUDE_CONFIG = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude")
 CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 CLAUDE_BETA = "oauth-2025-04-20"
 CODEX_RPC_TIMEOUT = 10
-AGY_CLI_TIMEOUT = 10
+AGY_CLI_TIMEOUT = 45
 # Neither probe is free: starting the app-server syncs its plugin list and runs
 # a git fetch, and Anthropic rate-limits its usage endpoint readily. A popup
 # reopened a minute later must not repeat either, so a recent answer is reused
@@ -675,9 +675,40 @@ def _antigravity_percent(entry: dict[str, Any]) -> float:
 
 def _antigravity_reset(entry: dict[str, Any]) -> Any:
     for key in ("reset_time", "resetTime", "resets_at", "resetsAt"):
-        if entry.get(key):
-            return entry.get(key)
+        value = entry.get(key)
+        if not value:
+            continue
+        iso = moment_iso(value)
+        if not iso:
+            continue
+        try:
+            # Unused 100% buckets report Unix epoch 0 (1970-01-01T00:00:00Z);
+            # passing that to the UI would mark them as "awaiting reset".
+            if dt.datetime.fromisoformat(iso).timestamp() < 946684800:
+                return ""
+        except ValueError:
+            return ""
+        return iso
     return ""
+
+
+def _antigravity_group_label(raw: str) -> str:
+    text = bounded_text(raw, 40).strip()
+    lower = text.lower()
+    if lower == "gemini models":
+        return "Gemini"
+    if lower == "claude and gpt models":
+        return "Claude & GPT"
+    return text
+
+
+def _antigravity_bucket_label(bucket: dict[str, Any]) -> str:
+    window = str(bucket.get("window") or "").strip().lower()
+    if window == "weekly":
+        return "Weekly (7-day)"
+    if window == "5h":
+        return "Session (5-hour)"
+    return bounded_text(bucket.get("label") or bucket.get("name") or bucket.get("id") or bucket.get("model"), 40)
 
 
 def antigravity_limits(payload: Any) -> tuple[list[dict[str, Any]], str]:
@@ -694,7 +725,7 @@ def antigravity_limits(payload: Any) -> tuple[list[dict[str, Any]], str]:
     for group in groups[:20]:
         if not isinstance(group, dict):
             continue
-        group_name = bounded_text(group.get("label") or group.get("name") or group.get("id"), 40)
+        group_name = _antigravity_group_label(group.get("label") or group.get("name") or group.get("id") or "")
         buckets = group.get("buckets") if isinstance(group.get("buckets"), list) else None
         if buckets:
             for bucket in buckets[:20]:
@@ -703,7 +734,7 @@ def antigravity_limits(payload: Any) -> tuple[list[dict[str, Any]], str]:
                 pct = _antigravity_percent(bucket)
                 if pct < 0:
                     continue
-                bucket_name = bounded_text(bucket.get("label") or bucket.get("name") or bucket.get("id") or bucket.get("model"), 40)
+                bucket_name = _antigravity_bucket_label(bucket)
                 if bucket_name and group_name and bucket_name.lower() != group_name.lower():
                     label = bounded_text(f"{group_name} · {bucket_name}", 80)
                 else:
@@ -731,10 +762,13 @@ def collect_antigravity_limits() -> tuple[list[dict[str, Any]], str]:
     binary = agy_binary()
     if not binary:
         raise SyncError("Antigravity CLI (agy) is not installed")
+    env = dict(os.environ)
+    env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "1"
     try:
         completed = subprocess.run(
             [binary, "usage", "--json"],
             stdin=subprocess.DEVNULL,
+            env=env,
             capture_output=True,
             text=True,
             timeout=AGY_CLI_TIMEOUT,
