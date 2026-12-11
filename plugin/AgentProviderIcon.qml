@@ -8,7 +8,7 @@ Item {
   property color tint: Design.text
   readonly property var names: ({codex: "openai", "openai-api": "openai", claude: "claude",
     "opencode-go": "opencode", zai: "zai", deepseek: "deepseek", openrouter: "openrouter",
-    "kimi-code": "kimi", moonshot: "moonshot", minimax: "minimax", gemini: "gemini"})
+    "kimi-code": "kimi", moonshot: "moonshot", minimax: "minimax", gemini: "gemini", antigravity: "gemini"})
   readonly property string asset: Object.prototype.hasOwnProperty.call(names, providerId) ? names[providerId] : ""
   implicitWidth: Style.space(20)
   implicitHeight: implicitWidth

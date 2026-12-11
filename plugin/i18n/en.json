@@ -518,6 +518,7 @@
   "settings.option.always": "Always show tightest quota",
   "limits.provider.connect.claude": "Uses your Claude Code login. Sign in with claude first.",
   "limits.provider.connect.codex": "Uses your Codex login. Sign in with codex first.",
+  "limits.provider.connect.antigravity": "Uses your Antigravity CLI login via agy usage --json (cached 15 min). Sign in with agy first.",
   "limits.provider.connect.opencode-go": "Uses OpenCode authentication or the OPENCODE_GO_API_KEY secret in Bitwarden.",
   "limits.provider.connect.zai": "Uses OpenCode authentication or the ZAI_API_KEY secret in Bitwarden.",
   "limits.provider.connect.deepseek": "Uses OpenCode authentication or the DEEPSEEK_API_KEY secret in Bitwarden.",

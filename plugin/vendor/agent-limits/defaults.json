@@ -5,6 +5,7 @@
     "claude": {"enabled": true},
     "codex": {"enabled": true},
     "deepseek": {"enabled": true, "secretKey": "DEEPSEEK_API_KEY"},
+    "antigravity": {"enabled": false},
     "openrouter": {"enabled": false, "secretKey": "OPENROUTER_API_KEY"},
     "kimi-code": {"enabled": false, "secretKey": "KIMI_CODE_API_KEY", "region": "global"},
     "moonshot": {"enabled": false, "secretKey": "MOONSHOT_API_KEY", "region": "global"},

@@ -991,5 +991,98 @@ class SyncSpeedAndStabilityTests(unittest.TestCase):
         self.assertEqual([p["id"] for p in result["providers"]], ["gemini"])
 
 
+class AntigravityCollectorTests(unittest.TestCase):
+    setUp = ProviderSettingsTests.setUp
+
+    def test_antigravity_limits_parses_groups_and_buckets(self):
+        payload = {
+            "command": {
+                "data": {
+                    "tier": "Pro",
+                    "groups": [
+                        {
+                            "name": "Gemini",
+                            "buckets": [
+                                {"id": "Weekly", "remaining_fraction": 0.75, "reset_time": "2099-01-08T00:00:00Z"},
+                                {"id": "Flash", "remaining_fraction": 0.2, "reset_time": "2099-01-02T00:00:00Z"},
+                            ],
+                        },
+                        {
+                            "id": "Claude",
+                            "remaining_fraction": 0.0,
+                            "reset_time": "2099-01-03T00:00:00Z",
+                        },
+                    ],
+                }
+            }
+        }
+        limits, plan = MODULE.antigravity_limits(payload)
+        self.assertEqual(plan, "Pro")
+        self.assertEqual([r["label"] for r in limits], ["Gemini · Weekly", "Gemini · Flash", "Claude"])
+        self.assertAlmostEqual(limits[0]["percent"], 25.0)
+        self.assertAlmostEqual(limits[0]["remaining"], 75.0)
+        self.assertAlmostEqual(limits[1]["percent"], 80.0)
+        self.assertTrue(limits[2]["exhausted"])
+        self.assertEqual(limits[0]["resetsAt"], "2099-01-08T00:00:00+00:00")
+
+    def test_antigravity_sign_in_error_is_safe_and_explicit(self):
+        class Result:
+            returncode = 0
+            stdout = "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n"
+            stderr = ""
+        with patch.object(MODULE, "agy_binary", return_value="/usr/bin/agy"), \
+             patch.object(MODULE.subprocess, "run", return_value=Result()):
+            with self.assertRaises(MODULE.SyncError) as err:
+                MODULE.collect_antigravity_limits()
+        self.assertIn("not signed in", str(err.exception))
+
+    def test_antigravity_sync_caches_15m_and_preserves_on_failure(self):
+        MODULE.CONFIG.write_text(json.dumps({"providers": {p: {"enabled": p == "antigravity"} for p in MODULE.PROVIDERS}}))
+        payload = json.dumps({"command": {"data": {"plan": "Ultra", "groups": [
+            {"id": "Gemini", "buckets": [{"id": "Weekly", "remaining_fraction": 0.6, "reset_time": "2099-01-08T00:00:00Z"}]}
+        ]}}})
+        class OkResult:
+            returncode = 0
+            stdout = payload
+            stderr = ""
+        class FailResult:
+            returncode = 1
+            stdout = ""
+            stderr = "HTTP 429 rate limit exceeded"
+        now = 1_800_000_000.0
+        with patch.object(MODULE, "agy_binary", return_value="/usr/bin/agy"), \
+             patch.object(MODULE.time, "time", return_value=now) as clock, \
+             patch.object(MODULE.subprocess, "run", return_value=OkResult()) as run:
+            fresh = MODULE.sync()
+            provider = fresh["providers"][0]
+            self.assertEqual(provider["id"], "antigravity")
+            self.assertEqual(provider["plan"], "Ultra")
+            self.assertAlmostEqual(provider["limits"][0]["percent"], 40.0)
+            self.assertEqual(provider["limitsSource"], "live")
+            self.assertFalse(provider["stale"])
+            self.assertEqual(run.call_count, 1)
+
+            # Within 15-minute TTL: must reuse cache without invoking agy again.
+            clock.return_value = now + 600
+            cached = MODULE.sync()["providers"][0]
+            self.assertEqual(cached["limits"], provider["limits"])
+            self.assertEqual(run.call_count, 1)
+
+            # After TTL expires and agy fails with 429: preserve previous limits as stale & back off.
+            clock.return_value = now + 905
+            run.return_value = FailResult()
+            stale = MODULE.sync()["providers"][0]
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(stale["limits"], provider["limits"])
+            self.assertTrue(stale["stale"])
+            self.assertIn("rate-limited", stale["error"])
+
+            # During 15-minute backoff: must not invoke agy again.
+            clock.return_value = now + 1500
+            still_stale = MODULE.sync()["providers"][0]
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(still_stale["limits"], provider["limits"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -521,6 +521,7 @@
   "settings.option.always": "Всегда показывать минимальный остаток",
   "limits.provider.connect.claude": "Использует вход Claude Code. Сначала войдите через claude.",
   "limits.provider.connect.codex": "Использует вход Codex. Сначала войдите через codex.",
+  "limits.provider.connect.antigravity": "Использует вход Antigravity CLI через agy usage --json (кэш 15 мин). Сначала войдите через agy.",
   "limits.provider.connect.opencode-go": "Использует авторизацию OpenCode или секрет OPENCODE_GO_API_KEY в Bitwarden.",
   "limits.provider.connect.zai": "Использует авторизацию OpenCode или секрет ZAI_API_KEY в Bitwarden.",
   "limits.provider.connect.deepseek": "Использует авторизацию OpenCode или секрет DEEPSEEK_API_KEY в Bitwarden.",

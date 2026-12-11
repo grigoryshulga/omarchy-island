@@ -65,23 +65,27 @@ CLAUDE_CONFIG = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude")
 CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 CLAUDE_BETA = "oauth-2025-04-20"
 CODEX_RPC_TIMEOUT = 10
+AGY_CLI_TIMEOUT = 10
 # Neither probe is free: starting the app-server syncs its plugin list and runs
 # a git fetch, and Anthropic rate-limits its usage endpoint readily. A popup
 # reopened a minute later must not repeat either, so a recent answer is reused
 # and a failure is remembered for longer than a success.
 LIVE_LIMITS_STATE = RUNTIME_DIR / "live-limits.json"
-LIVE_LIMITS_TTL = {"claude": 300, "codex": 240}
+LIVE_LIMITS_TTL = {"claude": 300, "codex": 240, "antigravity": 900}
 LIVE_LIMITS_BACKOFF = 600
+LIVE_LIMITS_BACKOFF_BY_PROVIDER = {"antigravity": 900}
 LIVE_LIMITS_LOCK = threading.Lock()
 USER_AGENT = "omarchy-agent-limits/1.0"
 DEFAULT_PROVIDERS = ("opencode-go", "zai", "claude", "codex", "deepseek")
-PROVIDERS = DEFAULT_PROVIDERS + ("openrouter", "kimi-code", "moonshot", "minimax", "openai-api", "gemini")
+NATIVE_PROVIDERS = ("claude", "codex", "antigravity")
+PROVIDERS = DEFAULT_PROVIDERS + ("antigravity", "openrouter", "kimi-code", "moonshot", "minimax", "openai-api", "gemini")
 API_PROVIDERS = ("opencode-go", "zai", "deepseek", "openrouter", "kimi-code", "moonshot", "minimax", "openai-api", "gemini")
 NAMES = {
     "opencode-go": "OpenCode Go", "zai": "Z.AI Coding Plan",
     # The Codex quota is what a ChatGPT Plus subscription buys for coding, and
     # that is the only ChatGPT number any API reports; name it for both.
     "claude": "Claude Pro", "codex": "ChatGPT / Codex", "deepseek": "DeepSeek API",
+    "antigravity": "Antigravity",
     "openrouter": "OpenRouter", "kimi-code": "Kimi Code", "moonshot": "Kimi / Moonshot API", "minimax": "MiniMax Token Plan",
     "openai-api": "OpenAI API", "gemini": "Google Gemini API",
 }
@@ -637,9 +641,143 @@ def collect_codex_limits() -> tuple[list[dict[str, Any]], str]:
     return limits, plan
 
 
+def agy_binary() -> str:
+    for directory in os.environ.get("PATH", "").split(os.pathsep):
+        candidate = Path(directory) / "agy"
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    local = HOME / ".local/bin/agy"
+    if local.is_file() and os.access(local, os.X_OK):
+        return str(local)
+    return shutil.which("agy") or ""
+
+
+def _antigravity_percent(entry: dict[str, Any]) -> float:
+    for key in ("remaining_fraction", "remainingFraction"):
+        if entry.get(key) is not None and not isinstance(entry.get(key), bool):
+            fraction = number(entry.get(key), -1.0)
+            if 0.0 <= fraction <= 1.0:
+                return (1.0 - fraction) * 100.0
+            if 1.0 < fraction <= 100.0:
+                return 100.0 - fraction
+    for key in ("used_fraction", "usedFraction"):
+        if entry.get(key) is not None and not isinstance(entry.get(key), bool):
+            fraction = number(entry.get(key), -1.0)
+            if 0.0 <= fraction <= 1.0:
+                return fraction * 100.0
+    for key in ("used_percent", "usedPercent", "percent"):
+        if entry.get(key) is not None and not isinstance(entry.get(key), bool):
+            pct = number(entry.get(key), -1.0)
+            if 0.0 <= pct <= 100.0:
+                return pct
+    return -1.0
+
+
+def _antigravity_reset(entry: dict[str, Any]) -> Any:
+    for key in ("reset_time", "resetTime", "resets_at", "resetsAt"):
+        if entry.get(key):
+            return entry.get(key)
+    return ""
+
+
+def antigravity_limits(payload: Any) -> tuple[list[dict[str, Any]], str]:
+    """Parse official `agy usage --json` output into normalized limit rows."""
+    if not isinstance(payload, dict):
+        return [], ""
+    command = payload.get("command") if isinstance(payload.get("command"), dict) else {}
+    data = command.get("data") if isinstance(command.get("data"), dict) else (
+        payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    )
+    groups = data.get("groups") if isinstance(data.get("groups"), list) else []
+    limits: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for group in groups[:20]:
+        if not isinstance(group, dict):
+            continue
+        group_name = bounded_text(group.get("label") or group.get("name") or group.get("id"), 40)
+        buckets = group.get("buckets") if isinstance(group.get("buckets"), list) else None
+        if buckets:
+            for bucket in buckets[:20]:
+                if not isinstance(bucket, dict):
+                    continue
+                pct = _antigravity_percent(bucket)
+                if pct < 0:
+                    continue
+                bucket_name = bounded_text(bucket.get("label") or bucket.get("name") or bucket.get("id") or bucket.get("model"), 40)
+                if bucket_name and group_name and bucket_name.lower() != group_name.lower():
+                    label = bounded_text(f"{group_name} · {bucket_name}", 80)
+                else:
+                    label = bounded_text(bucket_name or group_name or "Quota", 80)
+                if label in seen:
+                    continue
+                seen.add(label)
+                limits.append(limit_row(label, pct, _antigravity_reset(bucket)))
+                if len(limits) >= 20:
+                    break
+        else:
+            pct = _antigravity_percent(group)
+            if pct >= 0:
+                label = bounded_text(group_name or "Quota", 80)
+                if label not in seen:
+                    seen.add(label)
+                    limits.append(limit_row(label, pct, _antigravity_reset(group)))
+        if len(limits) >= 20:
+            break
+    plan = bounded_text(data.get("plan") or data.get("tier") or data.get("tierLabel") or data.get("subscription"), 40)
+    return limits, plan
+
+
+def collect_antigravity_limits() -> tuple[list[dict[str, Any]], str]:
+    binary = agy_binary()
+    if not binary:
+        raise SyncError("Antigravity CLI (agy) is not installed")
+    try:
+        completed = subprocess.run(
+            [binary, "usage", "--json"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=AGY_CLI_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SyncError("Antigravity CLI did not answer the usage check") from exc
+    except OSError as exc:
+        raise SyncError("Antigravity CLI could not be started") from exc
+    combined = f"{completed.stdout}\n{completed.stderr}".strip()
+    lower = combined.lower()
+    if "sign in" in lower or "login" in lower or "not authenticated" in lower:
+        raise SyncError("Antigravity CLI is not signed in; run agy to sign in")
+    if "429" in lower or "rate limit" in lower or "too many requests" in lower:
+        raise SyncError("Antigravity rate-limited the usage check", LIVE_LIMITS_BACKOFF_BY_PROVIDER["antigravity"])
+    if completed.returncode != 0:
+        raise SyncError("Antigravity usage check failed")
+    payload = None
+    text = (completed.stdout or "").strip()
+    if text:
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError:
+            for line in reversed(text.splitlines()):
+                line = line.strip()
+                if line.startswith("{"):
+                    try:
+                        payload = json.loads(line)
+                        break
+                    except json.JSONDecodeError:
+                        continue
+    limits, plan = antigravity_limits(payload)
+    if not limits:
+        raise SyncError("Antigravity returned no readable quotas")
+    return limits, plan
+
+
 # Named, not referenced: the lookup goes through globals() so a test can
 # replace a collector without rebuilding the table.
-NATIVE_LIMIT_COLLECTORS = {"claude": "collect_claude_limits", "codex": "collect_codex_limits"}
+NATIVE_LIMIT_COLLECTORS = {
+    "claude": "collect_claude_limits",
+    "codex": "collect_codex_limits",
+    "antigravity": "collect_antigravity_limits",
+}
 
 
 def live_limits_state() -> dict[str, Any]:
@@ -673,7 +811,8 @@ def cached_live_limits(provider_id: str, now: float | None = None) -> tuple[list
     # answered, so a rate limit is not hammered by every refresh.
     failed_at = number(state.get("failedAt"))
     # A provider that named its own wait is believed over the default backoff.
-    backoff = max(LIVE_LIMITS_BACKOFF, number(state.get("retryAfter")))
+    default_backoff = LIVE_LIMITS_BACKOFF_BY_PROVIDER.get(provider_id, LIVE_LIMITS_BACKOFF)
+    backoff = max(default_backoff, number(state.get("retryAfter")))
     if failed_at and 0 <= moment - failed_at < backoff:
         return [], "", bounded_text(state.get("error"), 180) or "the provider did not answer the limits check", True
     return [], "", "", False
@@ -1758,7 +1897,7 @@ def sync() -> dict[str, Any]:
             ledger_futures["codex"] = pool.submit(codex_ledger, config, ledger_cache)
 
         native_futures: dict[concurrent.futures.Future, str] = {}
-        for native_id in ("claude", "codex"):
+        for native_id in NATIVE_PROVIDERS:
             if native_id in enabled:
                 native_futures[pool.submit(native_limits, native_id)] = native_id
 
@@ -1804,7 +1943,7 @@ def sync() -> dict[str, Any]:
 
     output = []
     for provider_id in ordered:
-        if provider_id in ("claude", "codex"):
+        if provider_id in NATIVE_PROVIDERS:
             provider = native_provider(provider_id, config, native_ledgers.get(provider_id),
                                        previous.get(provider_id), native_live.get(provider_id))
         else:
