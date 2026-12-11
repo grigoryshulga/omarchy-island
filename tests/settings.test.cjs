@@ -50,7 +50,7 @@ assert.equal(settings.osdAllowed({osdVolume:false}, 'volume'), false);
 assert.equal(settings.osdAllowed({osdVolume:false}, 'download'), true);
 assert.equal(settings.osdAllowed({osdModes:false}, osd.parse(JSON.stringify({icon:'󰂛', message:'DND'})).kind), false);
 // Contextual editors own pins and Overview layout.
-assert.deepEqual(settings.sections.map(section => section.id), ['general', 'panel', 'alerts', 'modules']);
+assert.deepEqual(settings.sections.map(section => section.id), ['general', 'panel', 'alerts', 'modules', 'limits']);
 const rows = settings.sections.flatMap(section => section.groups.flatMap(group => group.rows));
 assert.equal(new Set(rows.map(row => row.key)).size, rows.length);
 assert.deepEqual(rows.filter(row => !row.fixed).map(row => row.key).sort(),

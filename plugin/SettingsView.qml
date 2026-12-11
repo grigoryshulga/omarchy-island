@@ -113,7 +113,7 @@ Item {
           leftAlign:root.sidebar
           LayoutMirroring.enabled:root.sidebar && Commons.I18n.rightToLeft
           LayoutMirroring.childrenInherit:root.sidebar && Commons.I18n.rightToLeft
-          iconText:root.sidebar ? ({general:"󰒓",panel:"󰥔",alerts:"󰂚",modules:"󰘦",overview:"󰕮"})[modelData.id] : ""
+          iconText:root.sidebar ? ({general:"󰒓",panel:"󰥔",alerts:"󰂚",modules:"󰘦",limits:"󰧑",overview:"󰕮"})[modelData.id] : ""
           iconSize:Design.type.iconSmall
           label:root.strings.t("settings.tab."+modelData.id)
           Accessible.name:label

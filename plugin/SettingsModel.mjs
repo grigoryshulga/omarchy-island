@@ -62,7 +62,8 @@ var sections = [
   ]},
   {id:"modules",groups:[
 
-  ]}
+  ]},
+  {id:"limits",groups:[]}
 ]
 for (const entry of definitions) {
   for (const key of Object.keys(entry.defaults || {})) {

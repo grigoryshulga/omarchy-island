@@ -536,6 +536,7 @@
   "settings.tab.panel": "Panel",
   "settings.tab.alerts": "Alerts",
   "settings.tab.modules": "Modules",
+  "settings.tab.limits": "Agent limits",
   "settings.group.opening": "Opening",
   "settings.group.animations": "Animations",
   "settings.group.pages": "Island pages",

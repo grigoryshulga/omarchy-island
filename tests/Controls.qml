@@ -205,7 +205,7 @@ ShellRoot {
       for(var windowWidth of [520,360]) {
         settingsWindow.width=windowWidth;wait(40)
         check(settingsView.width===windowWidth-2*Island.Design.gap.large,"settings viewport did not reach requested width: "+windowWidth)
-        for(var tabName of ["general","panel","alerts","modules","overview"]) {
+        for(var tabName of ["general","panel","alerts","modules","limits","overview"]) {
           var tab=findChild(settingsView,"settingsTab-"+tabName),label=findChild(tab,"tabLabel")
           check(label.text.length>0 && label.width>=label.implicitWidth,"settings tab label is clipped: "+tabName+" ("+label.width+" < "+label.implicitWidth+")")
           tab.forceActiveFocus();wait(20)
@@ -256,7 +256,7 @@ ShellRoot {
       check(view.width===328,"narrow fixture did not resize the tested content")
       console.log("CONTROLS_LAYOUT",Commons.I18n.language,openingLabel.font.family,openingLabel.font.pixelSize,view.width)
       check(opening.width<=settingsView.width && opening.mapToItem(settingsView,0,0).y>=openingLabel.mapToItem(settingsView,0,0).y+openingLabel.height,"narrow choice did not move below label")
-      for(var tabName of ["general","panel","alerts","modules","overview"]) {
+      for(var tabName of ["general","panel","alerts","modules","limits","overview"]) {
         var tab=findChild(settingsView,"settingsTab-"+tabName)
         tab.forceActiveFocus();wait(20)
         var at=tab.mapToItem(settingsView,0,0)
@@ -268,11 +268,12 @@ ShellRoot {
       viewport.contentY=viewport.contentHeight-viewport.height
       findChild(settingsView,"settingsTab-panel").clicked();wait(20)
       check(viewport.contentY===0,"category switch retained previous scroll position")
-      findChild(settingsView,"settingsTab-modules").clicked();wait(20)
+      findChild(settingsView,"settingsTab-limits").clicked();wait(20)
       var warning=findChild(settingsView,"setting-agentLimitsWarning"),critical=findChild(settingsView,"setting-agentLimitsCritical")
       check(warning && critical && warning.maximum===100 && warning.step===5 && critical.value===5,"agent limit thresholds were lost during regrouping")
       warning.moved(35)
       check(scene.preferences[0]==="agentLimitsWarning" && scene.preferences[1]===35,"agent limit threshold did not persist")
+      findChild(settingsView,"settingsTab-modules").clicked();wait(20)
       var answer=findChild(settingsView,"setting-t3Responses"),answerHeight=answer.parent.parent.implicitHeight
       check(!answer.enabled,"T3 responses are interactive while integration is off")
       view.settings={t3Enabled:true};wait(20)
