@@ -35,6 +35,14 @@ ShellRoot {
     function activate(){activated=true;activations++}
   }
   QtObject {id:sample;property bool allowed:true}
+  QtObject {
+    id:mockBar
+    property var shownTarget:null
+    property string shownText:""
+    property int hides:0
+    function showTooltip(target,text) {shownTarget=target;shownText=text}
+    function hideTooltip(target) {if(shownTarget===target) {shownTarget=null;shownText="";hides++}}
+  }
   FloatingWindow {
     visible:true;implicitWidth:600;implicitHeight:900
     Island.SettingsView {
@@ -97,26 +105,48 @@ ShellRoot {
           var action=findChild(liveStrip,"indicatorAction-"+mode)
           verify(action.visible)
           verify(action.height>=liveStrip.barHeight)
+          compare(action.Accessible.name,strings.t("indicator.action."+mode))
+          verify(!action.tooltipEnabled,"Bar indicator must not open an inline Qt ToolTip: "+mode)
+          var actionTip=findChild(action,"islandButtonTooltip")
+          mouseMove(action,action.width/2,action.height/2);wait(30)
+          verify(!actionTip.visible && !actionTip.opened,"Inline Qt ToolTip opened on bar indicator hover: "+mode)
           mouseClick(action,action.width/2,action.height/2)
           compare(liveStrip.actions.slice(-1)[0],mode)
-          action.forceActiveFocus();keyClick(Qt.Key_Return)
+          action.forceActiveFocus(Qt.TabFocusReason);wait(30)
+          verify(!actionTip.visible && !actionTip.opened,"Inline Qt ToolTip opened on bar indicator focus: "+mode)
+          keyClick(Qt.Key_Return)
           compare(liveStrip.actions.length,2*(["recording","remote","update","microphone","nightLight","stayAwake","dnd"].indexOf(mode)+1))
           liveStrip.editing=true;wait(10)
           verify(!action.visible)
           liveStrip.editing=false
         }
+        liveStrip.bar=mockBar;liveStrip.popupOpen=false
+        liveStrip.elements=[{id:"dnd",kind:"indicator",side:"left"}];wait(20)
+        var dndAction=findChild(liveStrip,"indicatorAction-dnd")
+        mouseMove(liveStrip,-10,-10);wait(20)
+        mouseMove(dndAction,dndAction.width/2,dndAction.height/2);wait(30)
+        compare(mockBar.shownTarget,dndAction)
+        compare(mockBar.shownText,strings.t("indicator.action.dnd"))
+        liveStrip.popupOpen=true;wait(20)
+        compare(mockBar.shownTarget,null)
+        liveStrip.popupOpen=false;liveStrip.bar=null;mouseMove(liveStrip,-10,-10);wait(20)
         liveStrip.elements=[{id:"module:battery",kind:"indicator",side:"left"}];wait(20)
-        findChild(liveStrip,"batteryIndicatorButton").clicked()
+        var batteryBtn=findChild(liveStrip,"batteryIndicatorButton")
+        verify(!batteryBtn.tooltipEnabled && batteryBtn.Accessible.name!=="")
+        batteryBtn.clicked()
         compare(liveStrip.openedModule,"battery")
         for(var moduleId of ["t3","herdr","agentLimits"]) {
           liveStrip.elements=[{id:"module:"+moduleId,kind:"indicator",side:"left"}];wait(20)
           var moduleAction=findChild(liveStrip,"moduleIndicatorAction")
           verify(moduleAction.visible)
+          verify(!moduleAction.tooltipEnabled && moduleAction.Accessible.name!=="")
+          var moduleTip=findChild(moduleAction,"islandButtonTooltip")
           mouseClick(moduleAction,moduleAction.width/2,moduleAction.height/2)
           compare(liveStrip.openedModule,moduleId)
           compare(Commons.Border.left(moduleAction.borderSpec),0,"A pointer click should leave no outline on "+moduleId)
           liveStrip.openedModule=""
-          moduleAction.forceActiveFocus(Qt.TabFocusReason)
+          moduleAction.forceActiveFocus(Qt.TabFocusReason);wait(30)
+          verify(!moduleTip.visible && !moduleTip.opened,"Inline Qt ToolTip opened on module indicator focus: "+moduleId)
           verify(Commons.Border.left(moduleAction.borderSpec)>0,"Keyboard focus should remain visible on "+moduleId)
           keyClick(Qt.Key_Space)
           compare(liveStrip.openedModule,moduleId)

@@ -87,6 +87,8 @@ BarWidget {
   property bool hoverSuppressed: false
   property date now: new Date()
   readonly property bool opened: pinned
+  readonly property bool popupOpen: preview.open
+  onPopupOpenChanged: if (popupOpen && bar && bar.hideTooltip) bar.hideTooltip(trigger)
   readonly property string screenName: root.QsWindow.window && root.QsWindow.window.screen ? root.QsWindow.window.screen.name : ""
   readonly property string alertScreen: !service || alertKind==="media" ? ""
     : alertKind==="herdr" ? service.herdrTargetScreen : alertKind==="t3" ? service.t3TargetScreen : service.targetScreen || ""
@@ -389,7 +391,7 @@ BarWidget {
       elements:root.clockLayout.filter(function(row){return row.side==="left"})
       service:root.service;settings:root.settings;strings:root.moduleStrings
       vertical:root.vertical;barSize:root.barSize;barHeight:root.vertical ? root.barSize : trigger.height
-      bar:root.bar;showAlert:root.showAlert;foreground:clockLabel.color
+      bar:root.bar;popupOpen:root.popupOpen;showAlert:root.showAlert;foreground:clockLabel.color
       waveSpan:trigger.width
       z:1
       objectName:"islandLeftIndicators"
@@ -471,7 +473,7 @@ BarWidget {
       elements:root.clockLayout.filter(function(row){return row.side==="right"})
       service:root.service;settings:root.settings;strings:root.moduleStrings
       vertical:root.vertical;barSize:root.barSize;barHeight:root.vertical ? root.barSize : trigger.height
-      bar:root.bar;showAlert:root.showAlert;foreground:clockLabel.color
+      bar:root.bar;popupOpen:root.popupOpen;showAlert:root.showAlert;foreground:clockLabel.color
       waveSpan:trigger.width
       z:1
       objectName:"islandRightIndicators"

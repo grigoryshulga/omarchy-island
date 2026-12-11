@@ -24,6 +24,7 @@ Island.ModuleView {
   Connections {target:root.backend;function onAllowedChanged(){root.activate()}}
   Island.FeedbackButton {
     anchors.fill:parent;focusable:true;focusOnClick:false
+    tooltipEnabled:false;bar:root.presentation.bar;suppressBarTooltip:!!root.presentation.popupOpen
     tooltipText:root.tooltip
     horizontalPadding:0;verticalPadding:0
     onClicked:root.detailsRequested()

@@ -16,6 +16,7 @@ GridLayout {
   property var settings:({})
   required property var strings
   property var bar:null
+  property bool popupOpen:false
   property bool vertical:false
   property real barSize:26
   property real barHeight:26
@@ -138,6 +139,7 @@ GridLayout {
         height:root.vertical ? parent.height : root.barHeight
         visible:!root.editing && cell.live && cell.hasBarAction
         focusable:true
+        bar:root.bar;suppressBarTooltip:root.popupOpen
         horizontalPadding:0;verticalPadding:0
         tooltipText:visible ? root.strings.t("indicator.action."+cell.modelData.id) : ""
         onClicked:root.activate(cell.modelData.id)
@@ -190,6 +192,7 @@ GridLayout {
             readonly property real barHeight:root.barHeight
             readonly property bool showAlert:root.showAlert
             readonly property var bar:root.bar
+            readonly property bool popupOpen:root.popupOpen
           }
           onDetailsRequested:cell.entry.pageIndex!==undefined ? root.pageRequested(cell.entry.pageIndex) : root.detailsRequested(cell.entry.moduleId)
         }
@@ -252,6 +255,7 @@ GridLayout {
             objectName:"islandNowMore"
             visible:nowGroup.otherCount>0
             focusable:true
+            bar:root.bar;suppressBarTooltip:root.popupOpen
             text:"+"+Commons.I18n.formatNumber(nowGroup.otherCount)
             tooltipText:root.strings.t("now.other").arg(Commons.I18n.formatNumber(nowGroup.otherCount))
             Accessible.name:tooltipText
@@ -271,6 +275,7 @@ GridLayout {
     Component {id:remoteView; StatusBeacon {id:remoteBeacon;objectName:"islandRemoteIndicator";implicitHeight:root.vertical ? Style.space(18) : root.barHeight;property bool available:root.preference("indicatorRemote") && root.indicators && root.indicators.remoteActive;tint:Design.barAccent;waveWidth:root.vertical ? 0 : Math.max(0,root.waveSpan-root.x-cell.x)}}
     Component {id:remindersView; IndicatorButton {
         objectName:"islandReminderIndicator"
+        bar:root.bar;suppressBarTooltip:root.popupOpen
         readonly property var reminders:root.service && ("reminders" in root.service) ? root.service.reminders : null
         property bool available:Settings.get(root.settings,"calendarEnabled") && !!reminders && reminders.count>0
         text:reminders ? "󰢌"+(root.vertical ? "\n" : " ")+Commons.I18n.formatNumber(reminders.count) : ""
@@ -300,5 +305,6 @@ GridLayout {
   }
   component IndicatorButton: FeedbackButton {
     focusOnClick:false
+    tooltipEnabled:false
   }
 }
