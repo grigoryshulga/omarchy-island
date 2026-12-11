@@ -14,6 +14,9 @@ BorderSurface {
   property string text: ""
   property string iconText: ""
   property string tooltipText: ""
+  property bool tooltipEnabled: true
+  property var bar: null
+  property bool suppressBarTooltip: false
 
   property bool selected: false
   property bool active: false
@@ -66,8 +69,21 @@ BorderSurface {
   }
   property bool tooltipDismissed: false
   property bool pointerFocus: false
-  readonly property bool tooltipWanted: enabled && visible && tooltipText !== ""
+  readonly property bool tooltipWanted: tooltipEnabled && enabled && visible && tooltipText !== ""
       && (mouseArea.containsMouse || (focusable && activeFocus && !pointerFocus && text !== tooltipText))
+  readonly property bool tooltipHovered: enabled && visible && !suppressBarTooltip && mouseArea.containsMouse
+  property var _barTooltipHost: null
+  function _syncBarTooltip() {
+    var nextHost = !tooltipEnabled && bar && bar.showTooltip && bar.hideTooltip && tooltipHovered && tooltipText !== "" ? bar : null
+    if (_barTooltipHost && _barTooltipHost !== nextHost) _barTooltipHost.hideTooltip(root)
+    _barTooltipHost = nextHost
+    if (nextHost) nextHost.showTooltip(root, tooltipText)
+  }
+  onTooltipHoveredChanged: _syncBarTooltip()
+  onTooltipTextChanged: if (_barTooltipHost || tooltipHovered) _syncBarTooltip()
+  onTooltipEnabledChanged: if (_barTooltipHost || tooltipHovered) _syncBarTooltip()
+  onBarChanged: if (_barTooltipHost || tooltipHovered) _syncBarTooltip()
+  Component.onDestruction: if (_barTooltipHost) _barTooltipHost.hideTooltip(root)
   onTooltipWantedChanged: if (!tooltipWanted) tooltipDismissed = false
   onActiveFocusChanged: if (!activeFocus) pointerFocus = false
 

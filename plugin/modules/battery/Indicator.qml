@@ -24,6 +24,9 @@ Island.ModuleView {
     horizontalPadding:root.presentation.vertical ? 0 : Design.gap.tight;verticalPadding:0
     focusable:true
     focusOnClick:false
+    tooltipEnabled:false
+    bar:root.presentation.bar
+    suppressBarTooltip:!!root.presentation.popupOpen
     tooltipText:root.tooltip
     onClicked:root.detailsRequested()
   }

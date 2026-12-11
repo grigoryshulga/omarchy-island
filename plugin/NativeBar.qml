@@ -268,7 +268,7 @@ Item {
       }
 
       PopupWindow {
-        visible: pill.visible && island.pillInteractive && root.tooltipText !== "" && !!root.tooltipTarget
+        visible: pill.visible && island.pillInteractive && !island.popupOpen && root.tooltipText !== "" && !!root.tooltipTarget
           && root.tooltipTarget.QsWindow.window === island.QsWindow.window
         color: "transparent"
         implicitWidth: tooltip.implicitWidth
