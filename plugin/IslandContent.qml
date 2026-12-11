@@ -269,7 +269,7 @@ Item {
     }
     FeedbackButton {
       id:customizeButton;objectName:"overviewCustomize"
-      visible:root.expanded;iconText:"󰒓";compact:true;focusable:true
+      visible:root.expanded || root.hovering;iconText:"󰒓";compact:true;focusable:root.expanded
       tooltipText:root.strings.t("overview.settings");feedback:root.externalFeedback
       onClicked:root.openSettings()
     }

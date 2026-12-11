@@ -12,35 +12,67 @@ ColumnLayout {
   readonly property var backend:host.layoutState
   readonly property var layout:host.controlLayout
   readonly property var placements:Model.tiles(layout)
+  readonly property int contentRows:placements.reduce(function(rows,p){return Math.max(rows,p.row+p.height)},0)
+  readonly property int gridRows:Math.max(1,dragKey!=="" && dragTile ? Math.max(contentRows+1,dropRow+dragTile.height) : contentRows)
   property string editKey:""
   property string editKind:"name"
+  property string draftName:""
+  property string draftIcon:""
+  property bool editCanceled:false
+  property rect editTileRect:Qt.rect(0,0,0,0)
   property string menuKey:""
   property point menuPoint
   readonly property real gridGap:Island.Design.gap.small
+  function placementFor(key) {
+    for(var i=0;i<placements.length;i++) if(placements[i].key===key) return placements[i]
+    return null
+  }
   function beginEdit(key,kind) {
-    menu.close();selectedKey=key;editKind=kind;editKey=key
+    menu.close()
+    selectedKey=key;editKind=kind;editCanceled=false;editKey=key
+    draftName=root.host.controlTitle(key)
+    draftIcon=Model.sectionKey(key) ? "" : ((root.layout.labels[key] || {}).icon || "")
+    for(var i=0;i<tiles.count;i++) if(tiles.itemAt(i).modelData.key===key) {
+      var item=tiles.itemAt(i)
+      var pt=item.mapToItem(root,0,0)
+      editTileRect=Qt.rect(pt.x,pt.y,item.width,item.height)
+      break
+    }
+    editNameField.text=draftName
+    editIconField.text=draftIcon
+    editPopup.open()
     Qt.callLater(function(){
-      for(var i=0;i<tiles.count;i++) if(tiles.itemAt(i).modelData.key===key) {
-        var field=tiles.itemAt(i).editor
-        field.text=kind==="icon" ? (root.layout.labels[key] || {}).icon || "" : root.host.controlTitle(key)
-        field.forceActiveFocus();field.selectAll();break
-      }
+      if(root.editKey!==key) return
+      var field=kind==="icon" && !Model.sectionKey(key) ? editIconField : editNameField
+      field.forceActiveFocus();field.selectAll()
     })
   }
-  function saveEdit(text) {
-    var key=editKey,kind=editKind
+  function saveEdit() {
+    var key=editKey
     if(!key) return
+    var nameText=editNameField.text
+    var iconText=editIconField.text
+    editCanceled=true
     editKey=""
-    if(Model.sectionKey(key)) backend.section(key,text,(layout.sections[key] || {}).gap || 0)
-    else backend.label(key,kind==="name" ? text : (layout.labels[key] || {}).title || "",kind==="icon" ? text : (layout.labels[key] || {}).icon || "")
+    editPopup.close()
+    if(Model.sectionKey(key)) backend.section(key,nameText,(layout.sections[key] || {}).gap || 0)
+    else backend.label(key,nameText,iconText)
     focusTile(key)
   }
   function dismissEditor() {
-    if(editKey) {var key=editKey;editKey="";focusTile(key);return true}
+    if(editKey) {
+      var key=editKey
+      editCanceled=true
+      editKey=""
+      editPopup.close()
+      focusTile(key)
+      return true
+    }
     if(menu.opened) {menu.close();return true}
     return false
   }
   function showMenu(key,item) {
+    if(editKey) dismissEditor()
     menu.page="actions";selectedKey=key;menuKey=key
     menuPoint=item.mapToItem(root,0,item.height)
     menu.open()
@@ -56,17 +88,20 @@ ColumnLayout {
   }
   property string selectedKey:"audio"
   property string dragKey:""
-  property string dropKey:""
+  property var dragTile:null
+  property int dropColumn:0
+  property int dropRow:0
   property point dragPoint
+  property point dragOffset
   property string resizeKey:""
   property int previewWidth:2
   property int previewHeight:1
   readonly property var resizePlacement:resizeKey ? Model.tiles(Model.resize(layout,resizeKey,previewWidth,previewHeight)).filter(function(p){return p.key===root.resizeKey})[0] : null
   readonly property bool selectedSection:Model.sectionKey(selectedKey)
-  function cancelGesture() {dragKey="";dropKey="";resizeKey=""}
+  function cancelGesture() {dragKey="";dragTile=null;resizeKey=""}
   Connections {
     target:root.host
-    function onEditingChanged(){root.cancelGesture();root.editKey="";menu.close()}
+    function onEditingChanged(){root.cancelGesture();root.dismissEditor();menu.close()}
   }
   readonly property real rowHeight:Math.max(Island.Design.controlHeight,Style.space(52))
   spacing:root.gridGap
@@ -90,19 +125,21 @@ ColumnLayout {
     Qt.callLater(function(){var tile=root ? root.tileFor(key) : null;if(tile) tile.forceActiveFocus()})
   }
   function resize(key,w,h) {if(backend) backend.resize(key,w,h);focusTile(key)}
-  function move(key,delta) {
-    var rows=placements.map(row=>row.key),at=rows.indexOf(key),target=at+delta
-    if(target>=0 && target<rows.length && backend) backend.move("order",key,rows[target])
+  function placeBy(key,col,row) {
+    if(backend) backend.place(key,col,row)
     focusTile(key)
   }
   function updateDrop(point) {
-    dropKey=""
-    var distance=Infinity
-    for(var i=0;i<tiles.count;i++) {
-      var candidate=tiles.itemAt(i)
-      var d=Math.pow(point.x-candidate.x-candidate.width/2,2)+Math.pow(point.y-candidate.y-candidate.height/2,2)
-      if(d<distance) {distance=d;dropKey=candidate.modelData.key}
-    }
+    if(!dragTile) return
+    var stepX=grid.unit+root.gridGap
+    var stepY=root.rowHeight+root.gridGap
+    var tileW=dragTile.width*grid.unit+(dragTile.width-1)*root.gridGap
+    var visualX=point.x-dragOffset.x
+    var rawCol=Commons.I18n.rightToLeft ? Math.round((grid.width-visualX-tileW)/stepX) : Math.round(visualX/stepX)
+    dropColumn=dragTile.section ? 0 : Math.max(0,Math.min(4-dragTile.width,rawCol))
+    var visualY=point.y-dragOffset.y
+    var maxDropRow=Math.min(Model.MAX_ROW,Math.max(contentRows,dragTile.row+1))
+    dropRow=Math.max(0,Math.min(maxDropRow,Math.round(visualY/stepY)))
   }
   // The popup owns scrolling; only scroll that ancestor during a pointer drag.
   Timer {
@@ -122,20 +159,20 @@ ColumnLayout {
     }
   }
   function finishDrag() {
-    var key=dragKey,target=dropKey
-    dragKey="";dropKey=""
-    if(target && key!==target && backend) backend.move("order",key,target)
+    var key=dragKey,col=dropColumn,row=dropRow
+    dragKey="";dragTile=null
+    if(key && backend) backend.place(key,col,row)
     focusTile(key)
   }
-  onVisibleChanged:if(!visible) cancelGesture()
+  onVisibleChanged:if(!visible) {cancelGesture();dismissEditor()}
   Item {
     id:grid
     objectName:"controlMainGrid"
     Layout.fillWidth:true
-    implicitHeight:root.placements.reduce(function(height,p){return Math.max(height,(p.row+p.height)*(root.rowHeight+root.gridGap)-root.gridGap)},0)
+    implicitHeight:root.placements.length ? root.gridRows*(root.rowHeight+root.gridGap)-root.gridGap : 0
     readonly property real unit:(width-root.gridGap*3)/4
     Repeater {
-      model:root.host.editing ? Math.ceil(grid.implicitHeight/(root.rowHeight+root.gridGap))*4 : 0
+      model:root.host.editing ? root.gridRows*4 : 0
       Item {
         id:cell
         required property int index
@@ -156,6 +193,18 @@ ColumnLayout {
         }
       }
     }
+    Rectangle {
+      id:dropPreview
+      objectName:"controlDropTarget"
+      visible:root.dragKey!=="" && !!root.dragTile
+      z:15
+      x:root.dragTile ? (Commons.I18n.rightToLeft ? 4-root.dropColumn-root.dragTile.width : root.dropColumn)*(grid.unit+root.gridGap) : 0
+      y:root.dropRow*(root.rowHeight+root.gridGap)
+      width:root.dragTile ? root.dragTile.width*grid.unit+(root.dragTile.width-1)*root.gridGap : 0
+      height:root.dragTile ? root.dragTile.height*root.rowHeight+(root.dragTile.height-1)*root.gridGap : 0
+      color:Qt.rgba(Island.Design.accent.r,Island.Design.accent.g,Island.Design.accent.b,0.14)
+      border.width:2;border.color:Island.Design.accent;radius:Island.Design.controlRadius
+    }
     Repeater {
       id:tiles
       model:root.placements
@@ -163,13 +212,14 @@ ColumnLayout {
         id:entry
         required property var modelData
         property alias tile:tile
-        property alias editor:inlineEditor
         readonly property bool quick:Model.quickDefaults.indexOf(modelData.key)>=0
         readonly property bool editing:root.host.editing
+        readonly property bool beingEdited:root.editKey===modelData.key
         x:(Commons.I18n.rightToLeft ? 4-modelData.column-modelData.width : modelData.column)*(grid.unit+root.gridGap)
         y:modelData.row*(root.rowHeight+root.gridGap)
         width:modelData.width*grid.unit+(modelData.width-1)*root.gridGap
         height:modelData.height*root.rowHeight+(modelData.height-1)*root.gridGap
+        opacity:root.dragKey===modelData.key ? 0.35 : 1
         Island.ControlTile {
           id:tile
           objectName:entry.quick ? "control"+modelData.key.charAt(0).toUpperCase()+modelData.key.slice(1) : "controlOpen-"+modelData.key
@@ -179,8 +229,8 @@ ColumnLayout {
           background:entry.modelData.section ? "transparent" : Island.Design.surface
           compact:entry.quick
           iconOnly:entry.modelData.width===1
-          title:root.host.controlTitle(entry.modelData.key)
-          glyph:entry.modelData.section ? "" : (root.layout.labels[entry.modelData.key] || {}).icon || ({audio:"󰕾",bluetooth:"󰂯",network:"󰤨",tailscale:"󰖂",monitors:"󰍺",microphone:"󰍭",dnd:"󰂛",nightLight:"󰔎",stayAwake:"",recording:"󰻂",remote:"󰢹"})[entry.modelData.key] || "󰒓"
+          title:entry.beingEdited && root.draftName.trim()!=="" ? root.draftName.trim() : root.host.controlTitle(entry.modelData.key)
+          glyph:entry.modelData.section ? "" : (entry.beingEdited && root.draftIcon.trim()!=="" ? root.draftIcon.trim() : (root.layout.labels[entry.modelData.key] || {}).icon || ({audio:"󰕾",bluetooth:"󰂯",network:"󰤨",tailscale:"󰖂",monitors:"󰍺",microphone:"󰍭",dnd:"󰂛",nightLight:"󰔎",stayAwake:"",recording:"󰻂",remote:"󰢹"})[entry.modelData.key] || "󰒓")
           drillDown:!entry.quick && !entry.editing
           showLed:entry.quick || !!root.host.controlState && root.host.controlState.available(entry.modelData.key)
           ledInteractive:showLed && !entry.editing
@@ -213,8 +263,14 @@ ColumnLayout {
               else if(event.key===Qt.Key_Up) root.resize(p.key,p.width,p.height-1)
               else if(event.key===Qt.Key_Down) root.resize(p.key,p.width,p.height+1)
               else {event.accepted=false;return}
-            } else if(event.modifiers & Qt.ControlModifier && (event.key===Qt.Key_Left || event.key===Qt.Key_Right)) root.move(p.key,event.key===Qt.Key_Left ? -1 : 1)
-            else {event.accepted=false;return}
+            } else if(event.modifiers & Qt.ControlModifier) {
+              var dir=Commons.I18n.rightToLeft ? -1 : 1
+              if(event.key===Qt.Key_Left) root.placeBy(p.key,p.column-dir,p.row)
+              else if(event.key===Qt.Key_Right) root.placeBy(p.key,p.column+dir,p.row)
+              else if(event.key===Qt.Key_Up) root.placeBy(p.key,p.column,p.row-1)
+              else if(event.key===Qt.Key_Down) root.placeBy(p.key,p.column,p.row+1)
+              else {event.accepted=false;return}
+            } else {event.accepted=false;return}
             event.accepted=true
           }
         }
@@ -223,7 +279,7 @@ ColumnLayout {
           visible:!!entry.modelData.section && !entry.editing
           text:root.host.controlTitle(entry.modelData.key);typeRole:"section";elide:Text.ElideRight
         }
-        Rectangle {anchors.fill:parent;visible:entry.editing;color:"transparent";radius:Island.Design.controlRadius;border.width:1;border.color:root.dropKey===entry.modelData.key || root.selectedKey===entry.modelData.key ? Island.Design.accent : "transparent"}
+        Rectangle {anchors.fill:parent;visible:entry.editing;color:"transparent";radius:Island.Design.controlRadius;border.width:1;border.color:root.selectedKey===entry.modelData.key || entry.beingEdited ? Island.Design.accent : "transparent"}
         MouseArea {
           id:grip
           objectName:"controlDrag-"+entry.modelData.key
@@ -231,13 +287,23 @@ ColumnLayout {
           anchors.fill:parent
           hoverEnabled:true;acceptedButtons:Qt.LeftButton | Qt.RightButton
           preventStealing:true;cursorShape:pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-          onPressed:{moved=false;tile.forceActiveFocus();root.selectedKey=entry.modelData.key;origin=mapToItem(grid,mouseX,mouseY)}
+          onPressed:mouse=>{
+            moved=false;tile.forceActiveFocus();root.selectedKey=entry.modelData.key
+            origin=mapToItem(grid,mouse.x,mouse.y)
+            pressOffset=Qt.point(mouse.x,mouse.y)
+          }
           property point origin
+          property point pressOffset
           onPositionChanged:mouse=>{
             if(!pressed || pressedButtons!==Qt.LeftButton) return
             var current=mapToItem(grid,mouse.x,mouse.y)
             if(!root.dragKey && Math.abs(current.x-origin.x)+Math.abs(current.y-origin.y)<Style.space(8)) return
-            root.dragKey=entry.modelData.key;root.dragPoint=current
+            if(!root.dragKey) {
+              root.dragKey=entry.modelData.key
+              root.dragTile=entry.modelData
+              root.dragOffset=pressOffset
+            }
+            root.dragPoint=current
             root.updateDrop(current)
           }
           property bool moved:false
@@ -249,7 +315,7 @@ ColumnLayout {
           }
           onDoubleClicked:mouse=>{if(mouse.button===Qt.LeftButton) root.beginEdit(entry.modelData.key,"name")}
           onReleased:{moved=root.dragKey!=="";if(moved) root.finishDrag()}
-          onCanceled:{root.dragKey="";root.dropKey=""}
+          onCanceled:{root.dragKey="";root.dragTile=null}
         }
         MouseArea {
           objectName:"controlResize-"+entry.modelData.key
@@ -279,20 +345,6 @@ ColumnLayout {
           tooltipText:root.host.strings.t("controls.tileActions")
           onClicked:root.showMenu(entry.modelData.key,entry)
         }
-        Island.DesignTextField {
-          id:inlineEditor
-          objectName:"controlEdit-"+entry.modelData.key
-          visible:root.editKey===entry.modelData.key
-          anchors.verticalCenter:parent.verticalCenter
-          height:Math.min(parent.height,implicitHeight)
-          x:root.editKind==="icon" ? Island.Design.gap.small : entry.modelData.section || entry.modelData.width===1 ? 0 : Style.space(40)
-          width:root.editKind==="icon" ? Math.min(parent.width,Style.space(72)) : Math.max(Style.space(48),parent.width-x)
-          maximumLength:root.editKind==="icon" ? 16 : 80
-          Accessible.name:root.host.strings.t(root.editKind==="icon" ? "controls.tileIcon" : "controls.tileName")
-          onAccepted:root.saveEdit(text)
-          onEditingFinished:if(root.editKey===entry.modelData.key) root.saveEdit(text)
-          Keys.onEscapePressed:event=>{root.dismissEditor();event.accepted=true}
-        }
         Rectangle {
           visible:root.resizeKey===entry.modelData.key
           width:root.previewWidth*grid.unit+(root.previewWidth-1)*root.gridGap
@@ -305,11 +357,69 @@ ColumnLayout {
       }
     }
     Rectangle {
-      visible:root.dragKey!=="";z:20
-      x:Math.max(0,Math.min(grid.width-width,root.dragPoint.x-width/2));y:root.dragPoint.y-height/2
-      width:grid.unit*2;height:root.rowHeight
+      visible:root.dragKey!=="" && !!root.dragTile;z:20
+      width:root.dragTile ? root.dragTile.width*grid.unit+(root.dragTile.width-1)*root.gridGap : grid.unit*2
+      height:root.dragTile ? root.dragTile.height*root.rowHeight+(root.dragTile.height-1)*root.gridGap : root.rowHeight
+      x:Math.max(0,Math.min(grid.width-width,root.dragPoint.x-root.dragOffset.x))
+      y:Math.max(0,root.dragPoint.y-root.dragOffset.y)
       color:Island.Design.raised;radius:Island.Design.controlRadius;border.width:2;border.color:Island.Design.accent;opacity:0.9
       Island.PlainText {anchors.fill:parent;anchors.margins:root.gridGap;verticalAlignment:Text.AlignVCenter;text:root.host.controlTitle(root.dragKey);elide:Text.ElideRight}
+    }
+  }
+  Controls.Popup {
+    id:editPopup
+    objectName:"controlEditPopup"
+    parent:root
+    width:Math.min(root.width,Style.space(300))
+    padding:Island.Design.gap.small
+    margins:0
+    x:Math.max(0,Math.min(root.width-width,root.editTileRect.x))
+    y: {
+      var below=root.editTileRect.y+root.editTileRect.height+root.gridGap
+      var above=root.editTileRect.y-root.gridGap-height
+      var limit=Math.max(root.height,grid.implicitHeight)
+      return (below+height<=limit || above<0) ? below : above
+    }
+    focus:true
+    closePolicy:Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside
+    onClosed:{
+      if(!root.editCanceled && root.editKey) root.saveEdit()
+      else if(root.editKey) {var key=root.editKey;root.editKey="";root.focusTile(key)}
+    }
+    background:Rectangle {color:Island.Design.opaqueCanvas;radius:Island.Design.controlRadius;border.width:1;border.color:Island.Design.fieldBorder}
+    contentItem:RowLayout {
+      spacing:Island.Design.gap.tight
+      Keys.onEscapePressed:event=>{root.dismissEditor();event.accepted=true}
+      Island.DesignTextField {
+        id:editIconField
+        objectName:root.editKey ? "controlEditIcon-"+root.editKey : "controlEditIcon"
+        visible:!Model.sectionKey(root.editKey)
+        Layout.preferredWidth:Style.space(52)
+        horizontalAlignment:Text.AlignHCenter
+        maximumLength:16
+        placeholderText:"◇"
+        Accessible.name:root.host.strings.t("controls.tileIcon")
+        onTextChanged:if(root.editKey) root.draftIcon=text
+        onAccepted:root.saveEdit()
+        Keys.onEscapePressed:event=>{root.dismissEditor();event.accepted=true}
+      }
+      Island.DesignTextField {
+        id:editNameField
+        objectName:root.editKey ? "controlEdit-"+root.editKey : "controlEdit"
+        Layout.fillWidth:true
+        maximumLength:80
+        placeholderText:root.host.strings.t("controls.tileName")
+        Accessible.name:root.host.strings.t("controls.tileName")
+        onTextChanged:if(root.editKey) root.draftName=text
+        onAccepted:root.saveEdit()
+        Keys.onEscapePressed:event=>{root.dismissEditor();event.accepted=true}
+      }
+      Island.FeedbackButton {
+        objectName:"controlEditSave"
+        iconText:"✓";compact:true;focusable:true
+        tooltipText:root.host.strings.t("controls.save")
+        onClicked:root.saveEdit()
+      }
     }
   }
   component Stepper: RowLayout {
@@ -337,7 +447,7 @@ ColumnLayout {
   Controls.Popup {
     id:menu
     property string page:"actions"
-    readonly property var keys:root.placements.map(row=>row.key)
+    readonly property var tilePlacement:root.placementFor(root.menuKey)
     readonly property var tileSize:root.layout.sizes[root.menuKey] || {width:2,height:1}
     readonly property int favoriteIndex:root.layout.favorites.indexOf(root.menuKey)
     function arrange() {
@@ -411,9 +521,17 @@ ColumnLayout {
           onClicked:{menu.page="actions";arrangeOpener.forceActiveFocus()}
         }
         Stepper {
-          objectName:"controlOrder";label:root.host.strings.t("controls.position")
-          value:menu.keys.indexOf(root.menuKey)+1;maximum:menu.keys.length
-          onStep:delta=>root.backend.move("order",root.menuKey,menu.keys[value-1+delta])
+          objectName:"controlColumn";label:root.host.strings.t("controls.tileColumn")
+          visible:!Model.sectionKey(root.menuKey)
+          value:menu.tilePlacement ? menu.tilePlacement.column+1 : 1
+          maximum:5-menu.tileSize.width
+          onStep:delta=>{if(menu.tilePlacement) root.backend.place(root.menuKey,menu.tilePlacement.column+delta,menu.tilePlacement.row)}
+        }
+        Stepper {
+          objectName:"controlRow";label:root.host.strings.t("controls.tileRow")
+          value:menu.tilePlacement ? menu.tilePlacement.row+1 : 1
+          maximum:Math.min(Model.MAX_ROW+1,Math.max(root.contentRows+1,(menu.tilePlacement ? menu.tilePlacement.row : 0)+2))
+          onStep:delta=>{if(menu.tilePlacement) root.backend.place(root.menuKey,menu.tilePlacement.column,menu.tilePlacement.row+delta)}
         }
         Stepper {
           objectName:"controlWidth";label:root.host.strings.t("controls.tileWidth")

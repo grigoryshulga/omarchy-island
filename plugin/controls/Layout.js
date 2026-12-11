@@ -1,4 +1,6 @@
-// Controls owns favorites, tile order and grid spans; Island settings live in customization.
+// Controls owns favorites, tile order, grid spans and free-grid positions; Island settings live in customization.
+var COLUMNS = 4
+var MAX_ROW = 64
 var mainDefaults = ["audio", "bluetooth", "network", "tailscale", "monitors"]
 var favoriteDefaults = ["audio", "bluetooth", "network", "dnd", "nightLight"]
 var quickDefaults = ["microphone", "dnd", "nightLight", "stayAwake", "recording", "remote"]
@@ -13,6 +15,21 @@ function safeKey(key) {
     || /^plugin:[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/.test(key))
 }
 function sectionKey(key) { return typeof key === "string" && /^section:[0-9]{1,6}$/.test(key) }
+function normalizePositions(positions, validOrder) {
+  var result = {}
+  if (!positions || typeof positions !== "object") return result
+  Object.keys(positions).slice(0, 256).forEach(function(key) {
+    if (!safeKey(key) && !(sectionKey(key) && validOrder.indexOf(key) >= 0)) return
+    var value = positions[key]
+    if (!value || typeof value !== "object") return
+    if (typeof value.column !== "number" || !isFinite(value.column) || typeof value.row !== "number" || !isFinite(value.row)) return
+    result[key] = {
+      column: sectionKey(key) ? 0 : Math.max(0, Math.min(COLUMNS - 1, Math.round(value.column))),
+      row: Math.max(0, Math.min(MAX_ROW, Math.round(value.row)))
+    }
+  })
+  return result
+}
 function normalize(data) {
   data = data || {}
   function ordered(rows, defaults, external) {
@@ -24,15 +41,66 @@ function normalize(data) {
     return result
   }
   var favorites = Array.isArray(data.favorites) ? data.favorites.filter(function(key,index,rows){return safeKey(key) && rows.indexOf(key)===index}).slice(0,32) : favoriteDefaults.slice()
-  return {favorites:favorites, main:ordered(data.main, mainDefaults, true).filter(function(key){return !sectionKey(key)}), quick:ordered(data.quick, quickDefaults, false),
-    order:ordered(data.order || ordered(data.main,mainDefaults,true).concat(ordered(data.quick,quickDefaults,false)), mainDefaults.concat(quickDefaults), true), sizes:normalizeSizes(data.sizes), labels:normalizeLabels(data.labels), sections:normalizeSections(data.sections),
-    hidden:Array.isArray(data.hidden) ? data.hidden.filter(function(key,index,rows) {return safeKey(key) && rows.indexOf(key)===index}).slice(0, 256) : []}
+  var main = ordered(data.main, mainDefaults, true).filter(function(key){return !sectionKey(key)})
+  var quick = ordered(data.quick, quickDefaults, false)
+  var order = ordered(data.order || ordered(data.main,mainDefaults,true).concat(quick), mainDefaults.concat(quickDefaults), true)
+  return {
+    favorites: favorites,
+    main: main,
+    quick: quick,
+    order: order,
+    sizes: normalizeSizes(data.sizes),
+    positions: normalizePositions(data.positions, order),
+    labels: normalizeLabels(data.labels),
+    sections: normalizeSections(data.sections),
+    hidden: Array.isArray(data.hidden) ? data.hidden.filter(function(key,index,rows) {return safeKey(key) && rows.indexOf(key)===index}).slice(0, 256) : []
+  }
+}
+function fitsAt(occupied, col, row, w, h) {
+  if (col < 0 || row < 0 || col + w > COLUMNS) return false
+  for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) if (occupied[(row + y) * COLUMNS + col + x]) return false
+  return true
+}
+function markOccupied(occupied, col, row, w, h) {
+  for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) occupied[(row + y) * COLUMNS + col + x] = true
+}
+function overlaps(aCol, aRow, aW, aH, bCol, bRow, bW, bH) {
+  return aCol < bCol + bW && aCol + aW > bCol && aRow < bRow + bH && aRow + aH > bRow
+}
+function findNearestFree(occupied, w, h, prefCol, prefRow, isSection) {
+  var maxCol = isSection ? 0 : COLUMNS - w
+  var occupiedRows = occupied.length ? Math.ceil(occupied.length / COLUMNS) : 0
+  var limitRow = Math.min(MAX_ROW, Math.max(prefRow + 16, occupiedRows + 4))
+  var best = null, bestScore = Infinity
+  for (var row = 0; row <= limitRow; row++) {
+    for (var col = 0; col <= maxCol; col++) {
+      if (!fitsAt(occupied, col, row, w, h)) continue
+      var score = Math.abs(row - prefRow) * 10 + Math.abs(col - prefCol)
+      if (score < bestScore) { bestScore = score; best = { column: col, row: row } }
+    }
+  }
+  if (best) return best
+  var at = 0
+  while (!fitsAt(occupied, at % COLUMNS, Math.floor(at / COLUMNS), w, h)) at++
+  return { column: at % COLUMNS, row: Math.floor(at / COLUMNS) }
+}
+function syncOrderFromPlacements(next, placed) {
+  var visibleOrder = placed.map(function(p) { return p.key })
+  var hiddenOrder = next.order.filter(function(k) { return visibleOrder.indexOf(k) < 0 })
+  next.order = visibleOrder.concat(hiddenOrder)
+  next.main = next.order.filter(function(value) { return mainDefaults.indexOf(value) >= 0 || value.indexOf("plugin:") === 0 })
+  next.quick = next.order.filter(function(value) { return quickDefaults.indexOf(value) >= 0 })
 }
 function move(data, group, key, target) {
   var next = normalize(data)
   if (["main", "quick", "favorites", "order"].indexOf(group)<0) return next
   var rows = next[group]
   if (!rows || rows.indexOf(key) < 0 || rows.indexOf(target) < 0) return next
+  if (group === "order" && Object.keys(next.positions).length > 0) {
+    var placed = tiles(next)
+    var targetItem = placed.filter(function(p) { return p.key === target })[0]
+    if (targetItem) return place(next, key, targetItem.column, targetItem.row)
+  }
   var index = rows.indexOf(target)
   rows.splice(rows.indexOf(key), 1)
   rows.splice(index, 0, key)
@@ -70,7 +138,7 @@ function normalizeSizes(sizes) {
   Object.keys(sizes).slice(0,256).forEach(function(key) {
     if (!safeKey(key)) return
     var value = sizes[key] || {}
-    result[key] = {width:span(value.width,4,2), height:span(value.height,4,1)}
+    result[key] = {width:span(value.width,COLUMNS,2), height:span(value.height,4,1)}
   })
   return result
 }
@@ -79,33 +147,133 @@ function span(value, max, fallback) {
 }
 function resize(data,key,width,height) {
   var next=normalize(data)
-  if(safeKey(key)) next.sizes[key]={width:span(width,4,2),height:span(height,4,1)}
+  if(!safeKey(key)) return next
+  var newW = span(width,COLUMNS,2), newH = span(height,4,1)
+  if (Object.keys(next.positions).length === 0) {
+    next.sizes[key] = {width:newW, height:newH}
+    return next
+  }
+  var placed = tiles(next)
+  placed.forEach(function(p) { next.positions[p.key] = { column: p.column, row: p.row } })
+  next.sizes[key] = {width:newW, height:newH}
+  var current = placed.filter(function(p) { return p.key === key })[0]
+  if (!current) return next
+  var targetCol = Math.max(0, Math.min(COLUMNS - newW, current.column))
+  var targetRow = current.row
+  next.positions[key] = { column: targetCol, row: targetRow }
+  var others = placed.filter(function(p) { return p.key !== key })
+  var conflicting = [], occupied = []
+  markOccupied(occupied, targetCol, targetRow, newW, newH)
+  others.forEach(function(p) {
+    if (overlaps(targetCol, targetRow, newW, newH, p.column, p.row, p.width, p.height)) conflicting.push(p)
+    else markOccupied(occupied, p.column, p.row, p.width, p.height)
+  })
+  conflicting.forEach(function(p) {
+    var slot = findNearestFree(occupied, p.width, p.height, p.column, p.row, !!p.section)
+    markOccupied(occupied, slot.column, slot.row, p.width, p.height)
+    next.positions[p.key] = { column: slot.column, row: slot.row }
+  })
+  syncOrderFromPlacements(next, tiles(next))
+  return next
+}
+function place(data, key, column, row) {
+  var next = normalize(data)
+  if (!(safeKey(key) || sectionKey(key)) || next.order.indexOf(key) < 0 || next.hidden.indexOf(key) >= 0) return next
+  var placed = tiles(next)
+  placed.forEach(function(p) { next.positions[p.key] = { column: p.column, row: p.row } })
+  var current = placed.filter(function(p) { return p.key === key })[0]
+  if (!current) return next
+  var isSec = !!current.section
+  var w = current.width, h = current.height
+  var targetCol = isSec ? 0 : Math.max(0, Math.min(COLUMNS - w, Math.round(column)))
+  var targetRow = Math.max(0, Math.min(MAX_ROW, Math.round(row)))
+  if (targetCol === current.column && targetRow === current.row) return next
+  var others = placed.filter(function(p) { return p.key !== key })
+  var conflicting = [], occupied = []
+  markOccupied(occupied, targetCol, targetRow, w, h)
+  others.forEach(function(p) {
+    if (overlaps(targetCol, targetRow, w, h, p.column, p.row, p.width, p.height)) conflicting.push(p)
+    else markOccupied(occupied, p.column, p.row, p.width, p.height)
+  })
+  next.positions[key] = { column: targetCol, row: targetRow }
+  if (conflicting.length === 1) {
+    var other = conflicting[0]
+    var swapCol = other.section ? 0 : Math.max(0, Math.min(COLUMNS - other.width, current.column))
+    var swapRow = current.row
+    if (fitsAt(occupied, swapCol, swapRow, other.width, other.height)) {
+      markOccupied(occupied, swapCol, swapRow, other.width, other.height)
+      next.positions[other.key] = { column: swapCol, row: swapRow }
+      conflicting = []
+    }
+  }
+  conflicting.forEach(function(p) {
+    var slot = findNearestFree(occupied, p.width, p.height, p.column, p.row, !!p.section)
+    markOccupied(occupied, slot.column, slot.row, p.width, p.height)
+    next.positions[p.key] = { column: slot.column, row: slot.row }
+  })
+  syncOrderFromPlacements(next, tiles(next))
   return next
 }
 function tiles(data) {
-  var next=normalize(data), occupied=[], result=[]
-  // Sequential packing keeps visual order identical to keyboard and saved order.
-  var cursor=0
-  next.order.filter(function(key){return next.hidden.indexOf(key)<0}).forEach(function(key) {
-    if(sectionKey(key)) {
-      var bottom=occupied.length ? Math.ceil(occupied.length/4) : 0
-      var section=next.sections[key] || {title:"",gap:0}
-      result.push({key:key,column:0,row:bottom+section.gap,width:4,height:1,section:true})
-      cursor=(bottom+section.gap+1)*4
-      for(var cell=0;cell<cursor;cell++) occupied[cell]=true
+  var next = normalize(data), occupied = [], result = []
+  var visible = next.order.filter(function(key) { return next.hidden.indexOf(key) < 0 })
+  var hasExplicit = visible.some(function(key) { return !!next.positions[key] })
+  if (!hasExplicit) {
+    // Legacy sequential packing keeps existing layouts identical without saved coordinates.
+    var cursor = 0
+    visible.forEach(function(key) {
+      if (sectionKey(key)) {
+        var bottom = occupied.length ? Math.ceil(occupied.length / COLUMNS) : 0
+        var sec = next.sections[key] || { title: "", gap: 0 }
+        result.push({ key: key, column: 0, row: bottom + sec.gap, width: COLUMNS, height: 1, section: true })
+        cursor = (bottom + sec.gap + 1) * COLUMNS
+        for (var cell = 0; cell < cursor; cell++) occupied[cell] = true
+        return
+      }
+      var size = next.sizes[key] || { width: 2, height: 1 }, at = cursor
+      while (!fitsAt(occupied, at % COLUMNS, Math.floor(at / COLUMNS), size.width, size.height)) at++
+      var col = at % COLUMNS, row = Math.floor(at / COLUMNS)
+      markOccupied(occupied, col, row, size.width, size.height)
+      result.push({ key: key, column: col, row: row, width: size.width, height: size.height })
+      cursor = at + size.width
+    })
+    return result
+  }
+  visible.forEach(function(key) {
+    if (!next.positions[key]) return
+    var isSec = sectionKey(key)
+    var size = isSec ? { width: COLUMNS, height: 1 } : (next.sizes[key] || { width: 2, height: 1 })
+    var pos = next.positions[key]
+    var col = isSec ? 0 : Math.max(0, Math.min(COLUMNS - size.width, pos.column))
+    var row = Math.max(0, Math.min(MAX_ROW, pos.row))
+    if (!fitsAt(occupied, col, row, size.width, size.height)) {
+      var slot = findNearestFree(occupied, size.width, size.height, col, row, isSec)
+      col = slot.column; row = slot.row
+    }
+    markOccupied(occupied, col, row, size.width, size.height)
+    var item = { key: key, column: col, row: row, width: size.width, height: size.height }
+    if (isSec) item.section = true
+    result.push(item)
+  })
+  visible.forEach(function(key) {
+    if (next.positions[key]) return
+    var isSec = sectionKey(key)
+    var size = isSec ? { width: COLUMNS, height: 1 } : (next.sizes[key] || { width: 2, height: 1 })
+    if (isSec) {
+      var bottom = occupied.length ? Math.ceil(occupied.length / COLUMNS) : 0
+      var secGap = (next.sections[key] || {}).gap || 0
+      var slot = findNearestFree(occupied, COLUMNS, 1, 0, bottom + secGap, true)
+      markOccupied(occupied, slot.column, slot.row, COLUMNS, 1)
+      result.push({ key: key, column: slot.column, row: slot.row, width: COLUMNS, height: 1, section: true })
       return
     }
-    var size=next.sizes[key] || {width:2,height:1}, at=cursor
-    while(true) {
-      var col=at%4,row=Math.floor(at/4), fits=col+size.width<=4
-      for(var y=0;fits && y<size.height;y++) for(var x=0;x<size.width;x++) if(occupied[(row+y)*4+col+x]) fits=false
-      if(fits) break
-      at++
-    }
-    for(var y=0;y<size.height;y++) for(var x=0;x<size.width;x++) occupied[(row+y)*4+col+x]=true
-    result.push({key:key,column:col,row:row,width:size.width,height:size.height})
-    cursor=at+size.width
+    var at = 0
+    while (!fitsAt(occupied, at % COLUMNS, Math.floor(at / COLUMNS), size.width, size.height)) at++
+    var col = at % COLUMNS, row = Math.floor(at / COLUMNS)
+    markOccupied(occupied, col, row, size.width, size.height)
+    result.push({ key: key, column: col, row: row, width: size.width, height: size.height })
   })
+  result.sort(function(a, b) { return a.row - b.row || a.column - b.column })
   return result
 }
 
@@ -135,18 +303,39 @@ function addSection(data,before,title) {
   var next=normalize(data),id=1
   if(next.order.filter(sectionKey).length>=64) return next
   while(next.order.indexOf("section:"+id)>=0) id++
-  var key="section:"+id,index=next.order.indexOf(before)
+  var key="section:"+id
+  if (Object.keys(next.positions).length > 0) {
+    var placed = tiles(next)
+    var beforeItem = placed.filter(function(p) { return p.key === before })[0]
+    var bottom = placed.reduce(function(m, p) { return Math.max(m, p.row + p.height) }, 0)
+    var targetRow = beforeItem ? beforeItem.row : bottom
+    placed.forEach(function(p) {
+      next.positions[p.key] = { column: p.column, row: p.row >= targetRow ? Math.min(MAX_ROW, p.row + 1) : p.row }
+    })
+    next.positions[key] = { column: 0, row: targetRow }
+    next.order.push(key)
+    next.sections[key] = { title: cleanText(title, 80), gap: 0 }
+    syncOrderFromPlacements(next, tiles(next))
+    return next
+  }
+  var index=next.order.indexOf(before)
   next.order.splice(index<0 ? next.order.length : index,0,key)
   next.sections[key]={title:cleanText(title,80),gap:0}
   return next
 }
 function section(data,key,title,gap) {
   var next=normalize(data)
-  if(sectionKey(key)) next.sections[key]={title:cleanText(title,80),gap:span(gap+1,5,1)-1}
+  if(!sectionKey(key)) return next
+  var oldGap = (next.sections[key] || {}).gap || 0
+  var newGap = span(gap+1,5,1)-1
+  next.sections[key]={title:cleanText(title,80),gap:newGap}
+  if (next.positions[key] && newGap !== oldGap) {
+    return place(next, key, 0, Math.max(0, next.positions[key].row + (newGap - oldGap)))
+  }
   return next
 }
 function removeSection(data,key) {
   var next=normalize(data)
-  if(sectionKey(key)) {next.order=next.order.filter(function(k){return k!==key});delete next.sections[key]}
+  if(sectionKey(key)) {next.order=next.order.filter(function(k){return k!==key});delete next.sections[key];delete next.positions[key]}
   return next
 }
