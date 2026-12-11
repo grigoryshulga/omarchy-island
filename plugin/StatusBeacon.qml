@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Ui
 
 Item {
   id:root
@@ -24,6 +25,6 @@ Item {
     bandWidth:Style.space(22)
     speed:Style.space(20)
   }
-  PlainText {anchors.centerIn:parent;visible:root.glyph!=="";text:root.glyph;color:root.tint;font.pixelSize:Math.round(Style.font.icon*0.85)}
+  OpticalGlyph {anchors.fill:parent;visible:root.glyph!=="";text:root.glyph;color:root.tint;fontFamily:Style.font.family;fontSize:Style.font.icon;paintedSize:Math.round(Style.font.icon*0.85)}
   Rectangle {visible:root.glyph==="";anchors.centerIn:parent;width:parent.width;height:width;radius:width/2;color:root.tint}
 }

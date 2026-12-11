@@ -179,6 +179,8 @@ ShellRoot {
         compare(liveStrip.implicitWidth,0)
         liveStrip.settings={indicatorDnd:false,clockLayout:liveStrip.elements};wait(30)
         verify(liveStrip.implicitWidth>0)
+        var dndGlyph=findChild(liveStrip,"islandDndIndicator")
+        verify(dndGlyph && Math.abs(dndGlyph.mapToItem(liveStrip,0,dndGlyph.paintedCenterY).y-liveStrip.height/2)<1,"DND glyph is not vertically centered in the bar")
         sample.allowed=true;wait(30)
         verify(liveStrip.implicitWidth>20)
         liveStrip.vertical=true;wait(30)

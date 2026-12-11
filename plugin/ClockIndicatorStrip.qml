@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 import "ModuleCatalog.mjs" as Catalog
 import "ClockLayout.mjs" as ClockLayout
 import "SettingsModel.mjs" as Settings
@@ -149,6 +150,7 @@ GridLayout {
         visible:root.editing && cell.modelData.kind==="indicator" && !view.visible
         text:cell.entry ? cell.entry.icon : "◇"
         typeRole:"bar";color:Design.secondaryText
+        verticalAlignment:Text.AlignVCenter
       }
       Rectangle {
         anchors.centerIn:parent
@@ -292,11 +294,20 @@ GridLayout {
         waveWidth:root.vertical ? 0 : root.waveSpan
         waveOffset:-root.x-cell.x
       }}
-    Component {id:microphoneView; PlainText {objectName:"islandMicrophoneIndicator"; property bool available:root.preference("indicatorMicrophone") && root.indicators && root.indicators.microphoneMuted;text:"󰍭";font.pixelSize:Math.round(Style.font.icon*0.85);color:root.foreground}}
-    Component {id:dndView; PlainText {objectName:"islandDndIndicator"; property bool available:root.preference("indicatorDnd") && root.service !== null && root.service.doNotDisturb;text:"󰂛";font.pixelSize:Math.round(Style.font.icon*0.85);color:root.foreground}}
-    Component {id:nightLightView; PlainText {objectName:"islandNightLightIndicator"; property bool available:root.preference("indicatorNightLight") && root.indicators && root.indicators.nightLight;text:"󰔎";font.pixelSize:Math.round(Style.font.icon*0.85);color:root.foreground}}
-    Component {id:stayAwakeView; PlainText {objectName:"islandStayAwakeIndicator"; property bool available:root.preference("indicatorStayAwake") && root.indicators && root.indicators.stayAwake;text:"";font.pixelSize:Math.round(Style.font.icon*0.85);color:root.foreground}}
+    Component {id:microphoneView; IndicatorGlyph {objectName:"islandMicrophoneIndicator"; available:root.preference("indicatorMicrophone") && root.indicators && root.indicators.microphoneMuted;text:"󰍭"}}
+    Component {id:dndView; IndicatorGlyph {objectName:"islandDndIndicator"; available:root.preference("indicatorDnd") && root.service !== null && root.service.doNotDisturb;text:"󰂛"}}
+    Component {id:nightLightView; IndicatorGlyph {objectName:"islandNightLightIndicator"; available:root.preference("indicatorNightLight") && root.indicators && root.indicators.nightLight;text:"󰔎"}}
+    Component {id:stayAwakeView; IndicatorGlyph {objectName:"islandStayAwakeIndicator"; available:root.preference("indicatorStayAwake") && root.indicators && root.indicators.stayAwake;text:""}}
     }
+  }
+  component IndicatorGlyph: OpticalGlyph {
+    property bool available:false
+    fontFamily:root.bar ? root.bar.fontFamily : Style.font.family
+    fontSize:Style.font.icon
+    paintedSize:Math.round(Style.font.icon*0.85)
+    color:root.foreground
+    implicitWidth:Math.max(Style.space(16),paintedSize)
+    implicitHeight:root.vertical ? Style.space(18) : root.barHeight
   }
   component IndicatorButton: FeedbackButton {
     focusOnClick:false
