@@ -15,7 +15,7 @@ for (const [size, columns, count] of [['minimal',3,3],['standard',5,5],['large',
 assert.equal(initial.main.includes('settings'), false);
 assert.deepEqual(plain(model.normalize({main:['network','network','../bad','plugin:good.control'], hidden:['settings','network']})), {
   main:['network','plugin:good.control','audio','bluetooth','tailscale','monitors'],
-  quick:initial.quick, order:["network","plugin:good.control","audio","bluetooth","tailscale","monitors"].concat(initial.quick), sizes:{}, labels:{}, sections:{}, hidden:['network'], favorites:initial.favorites
+  quick:initial.quick, order:["network","plugin:good.control","audio","bluetooth","tailscale","monitors"].concat(initial.quick), sizes:{}, positions:{}, labels:{}, sections:{}, hidden:['network'], favorites:initial.favorites
 });
 assert.equal(model.move(initial, 'main', 'audio', 'network').main[2], 'audio');
 assert.equal(model.move(initial, 'main', 'monitors', 'audio').main[0], 'monitors');
@@ -80,3 +80,47 @@ assert.deepEqual(migrated.sizes,{});
 assert.deepEqual(migrated.labels,{});
 assert.ok(!model.tiles(migrated).some(tile=>tile.key==='settings'));
 assert.deepEqual(plain(model.favorite(initial,'settings')),initial);
+
+// Free-grid positioning: arbitrary empty cells, swaps, conflict relocation, sections and sanitization.
+const sparse = plain(model.place(initial, 'audio', 2, 7));
+assert.deepEqual(sparse.positions.audio, {column:2, row:7});
+const sparseTiles = plain(model.tiles(sparse));
+const audioPlaced = sparseTiles.find(t => t.key === 'audio');
+assert.deepEqual({column:audioPlaced.column, row:audioPlaced.row}, {column:2, row:7});
+// Row 0 cols 0..1 remain genuinely empty (not compacted!).
+assert.ok(!sparseTiles.some(t => t.row === 0 && t.column < 2), 'Free grid must preserve empty cells');
+// Clean swap when placing on an occupied tile of compatible size.
+const swapped = plain(model.place(initial, 'audio', 2, 0));
+assert.deepEqual(swapped.positions.audio, {column:2, row:0});
+assert.deepEqual(swapped.positions.bluetooth, {column:0, row:0});
+// Conflict push when placing a wider tile over multiple tiles.
+const wide = plain(model.resize(sparse, 'audio', 4, 1));
+const pushed = plain(model.place(wide, 'audio', 0, 1));
+const pushedTiles = plain(model.tiles(pushed));
+const pushedOccupied = new Set();
+for (const t of pushedTiles) {
+  assert.ok(t.column >= 0 && t.column + t.width <= 4);
+  for (let y = 0; y < t.height; y++) for (let x = 0; x < t.width; x++) {
+    const cell = (t.row + y) * 4 + t.column + x;
+    assert.ok(!pushedOccupied.has(cell), 'Free-grid push produced overlapping tiles');
+    pushedOccupied.add(cell);
+  }
+}
+assert.deepEqual({column:pushedTiles.find(t=>t.key==='audio').column, row:pushedTiles.find(t=>t.key==='audio').row}, {column:0, row:1});
+// Free-grid section insertion and vertical movement.
+const freeGrouped = plain(model.addSection(sparse, 'bluetooth', 'Top'));
+const freeSecKey = freeGrouped.order.find(model.sectionKey);
+assert.equal(freeGrouped.positions[freeSecKey].row, 0);
+assert.equal(freeGrouped.positions.bluetooth.row, 1);
+const movedSec = plain(model.place(freeGrouped, freeSecKey, 2, 6));
+assert.deepEqual(movedSec.positions[freeSecKey], {column:0, row:6});
+// Sanitization of invalid/out-of-bounds positions.
+const sanitized = plain(model.normalize({
+  positions: {
+    audio: {column: 99, row: -5},
+    settings: {column: 0, row: 0},
+    '../bad': {column: 1, row: 1},
+    bluetooth: {column: NaN, row: 2}
+  }
+}));
+assert.deepEqual(sanitized.positions, {audio: {column: 3, row: 0}});

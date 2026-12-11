@@ -80,6 +80,7 @@ ShellRoot {
       id:overviewPages;anchors.fill:parent;visible:false
       expanded:true;service:service;strings:translations;bar:bar
       onPageRequested:index=>selectedPage=index
+      onExpandRequested:expanded=true
     }
     Island.IslandContent {
       id:settingsHost;anchors.fill:view;visible:false
@@ -115,6 +116,7 @@ ShellRoot {
         check(view.controlLayout.labels.network.title==="Connections" && view.controlLayout.labels.network.icon==="◎","tile metadata did not survive restart")
         var savedSection=view.controlLayout.order.filter(function(k){return k.indexOf("section:")===0})[0]
         check(savedSection && view.controlLayout.sections[savedSection].title==="Devices" && view.controlLayout.sections[savedSection].gap===1,"sections did not survive restart")
+        check(view.controlLayout.positions.monitors && view.controlLayout.positions.monitors.column===2 && view.controlLayout.positions.monitors.row===7,"free-grid positions did not survive restart")
         console.log("CONTROLS_PASS");Qt.quit();return
       }
       check(view.section==="" && view.implicitHeight>0,"controls landing is empty")
@@ -328,8 +330,8 @@ ShellRoot {
       check(view.favoriteTiles.keys.indexOf("tailscale")===4,"favorite did not move into the visible slots")
       mouseClick(findChild(view,"controlWidthMore"));mouseClick(findChild(view,"controlHeightMore"));wait(30)
       check(view.controlLayout.sizes.tailscale.width===3 && view.controlLayout.sizes.tailscale.height===2,"click-only sizing failed")
-      mouseClick(findChild(view,"controlOrderLess"));wait(30)
-      check(view.controlLayout.order.indexOf("tailscale")===2,"click-only reordering failed")
+      mouseClick(findChild(view,"controlRowLess"));wait(30)
+      check(view.controlLayout.positions.tailscale && view.controlLayout.positions.tailscale.row===0,"click-only free-grid positioning failed")
       view.back();wait(30)
       findChild(view,"controlOpen-tailscale").clicked();wait(20)
       findChild(view,"controlLayoutReset").clicked();wait(20)
@@ -365,7 +367,22 @@ ShellRoot {
       mousePress(grip,grip.width/2,grip.height/2)
       mouseMove(grip,point.x,point.y,80)
       mouseRelease(grip,point.x,point.y);wait(40)
-      check(view.controlLayout.order[2]==="audio","drag did not reorder panels")
+      check(view.controlLayout.positions.audio.row===1 && view.controlLayout.positions.audio.column===0,"drag did not place tile onto target cell")
+      check(view.controlLayout.positions.network.row===0 && view.controlLayout.positions.network.column===0,"drag onto occupied tile did not swap cleanly")
+      // Dragging into an empty cell keeps empty space free without compacting.
+      actions.layoutState.reset();wait(30)
+      grip=findChild(view,"controlDrag-audio")
+      var remoteTile=findChild(view,"controlRemote")
+      var emptyRight=remoteTile.mapToItem(grip,remoteTile.width+remoteTile.width/2,remoteTile.height/2)
+      mousePress(grip,grip.width/2,grip.height/2)
+      mouseMove(grip,emptyRight.x,emptyRight.y,80)
+      mouseRelease(grip,emptyRight.x,emptyRight.y);wait(40)
+      check(view.controlLayout.positions.audio.column===2 && view.controlLayout.positions.audio.row===5,"drag did not place tile into empty cell")
+      check(view.controlLayout.positions.bluetooth.column===2 && view.controlLayout.positions.bluetooth.row===0,"dragging to empty cell compacted unrelated tiles")
+      // Keyboard Ctrl+Arrow moves tiles freely on the 2D grid.
+      findChild(view,"controlOpen-audio").forceActiveFocus();wait(10)
+      keyClick(Qt.Key_Up,Qt.ControlModifier);wait(20)
+      check(view.controlLayout.positions.audio.row===4,"Ctrl+Up did not move tile freely")
       actions.layoutState.reset();wait(30)
       // The icon remains part of the drag surface; dragging must not open its editor.
       grip=findChild(view,"controlDrag-audio");target=findChild(view,"controlDrag-network")
@@ -373,22 +390,31 @@ ShellRoot {
       mousePress(grip,16,grip.height/2)
       mouseMove(grip,point.x,point.y,80)
       mouseRelease(grip,point.x,point.y);wait(30)
-      check(view.controlLayout.order[2]==="audio" && !findChild(view,"controlEdit-audio").visible,"dragging by icon opened the editor")
+      var editPopup=findChild(view,"controlEditPopup")
+      check(view.controlLayout.positions.audio.row===1 && !editPopup.opened,"dragging by icon opened the editor")
       actions.layoutState.reset();wait(30)
-      // Edit names in place; Escape cancels without leaving the grid.
+      // Edit names in a non-overlapping popover; Escape cancels without leaving the grid.
       var audioGrip=findChild(view,"controlDrag-audio")
       mouseDoubleClickSequence(audioGrip,audioGrip.width/2,audioGrip.height/2);wait(30)
-      var nameField=findChild(view,"controlEdit-audio")
-      check(nameField.visible && nameField.activeFocus,"inline name editor did not open")
-      nameField.text="Discard";keyClick(Qt.Key_Escape);wait(20)
-      check(view.editing && !nameField.visible && !view.controlLayout.labels.audio,"Escape did not cancel inline rename")
+      var nameField=findChild(editPopup.contentItem,"controlEdit-audio")
+      check(editPopup.opened && nameField && nameField.visible && nameField.activeFocus,"name editor popover did not open")
+      var audioTileRect=findChild(view,"controlOpen-audio").mapToItem(view,0,0)
+      var audioTileW=findChild(view,"controlOpen-audio").width,audioTileH=findChild(view,"controlOpen-audio").height
+      var popupPos=editPopup.contentItem.mapToItem(view,0,0)
+      var overlapsTile=popupPos.x<audioTileRect.x+audioTileW && popupPos.x+editPopup.width>audioTileRect.x && popupPos.y<audioTileRect.y+audioTileH && popupPos.y+editPopup.height>audioTileRect.y
+      check(!overlapsTile,"edit popover overlapped the edited tile")
+      nameField.text="Discard";wait(10)
+      check(findChild(view,"controlOpen-audio").title==="Discard","edit popover did not live-preview title on the tile")
+      keyClick(Qt.Key_Escape);wait(20)
+      check(view.editing && !editPopup.opened && !view.controlLayout.labels.audio,"Escape did not cancel rename")
       findChild(view,"controlOpen-audio").forceActiveFocus();keyClick(Qt.Key_F2);wait(20)
+      nameField=findChild(editPopup.contentItem,"controlEdit-audio")
       nameField.text="Speakers";keyClick(Qt.Key_Return);wait(20)
-      check(findChild(view,"controlOpen-audio").title==="Speakers","inline name was not applied")
+      check(findChild(view,"controlOpen-audio").title==="Speakers","rename was not applied")
       audioGrip=findChild(view,"controlDrag-audio")
       mouseClick(audioGrip,16,audioGrip.height/2);wait(20)
-      var iconField=findChild(view,"controlEdit-audio")
-      check(iconField.visible && iconField.maximumLength===16,"icon click did not open inline editor")
+      var iconField=findChild(editPopup.contentItem,"controlEditIcon-audio")
+      check(editPopup.opened && iconField && iconField.visible && iconField.activeFocus && iconField.maximumLength===16,"icon click did not focus icon editor")
       iconField.text="♪";keyClick(Qt.Key_Return);wait(20)
       check(findChild(view,"controlOpen-audio").glyph==="♪","custom tile icon was not applied")
       view.showAdd();wait(30)
@@ -396,8 +422,8 @@ ShellRoot {
       check(!view.adding,"adding a section left the add menu open")
       var sectionKey=view.controlLayout.order[0]
       check(sectionKey.indexOf("section:")===0,"section was not inserted before row")
-      nameField=findChild(view,"controlEdit-"+sectionKey)
-      check(nameField.visible && nameField.activeFocus,"new section did not begin inline rename")
+      nameField=findChild(editPopup.contentItem,"controlEdit-"+sectionKey)
+      check(editPopup.opened && nameField && nameField.visible && nameField.activeFocus,"new section did not begin rename")
       nameField.text="Devices";keyClick(Qt.Key_Return);wait(20)
       findChild(view,"controlMore-"+sectionKey).clicked();wait(20)
       findChild(view,"controlGapMore").clicked();findChild(view,"controlGapMore").clicked();wait(20)
@@ -522,12 +548,27 @@ ShellRoot {
       check(findChild(overviewPages,"controlAddMenu").visible,"editing has no add button beside the gear")
       check(overviewPages.back() && overviewPages.controls,"Back did not exit inline editing before leaving Controls")
       overviewPages.back();wait(20)
+      // Hover preview exposes settings and interactive favorite controls.
+      overviewPages.expanded=false;overviewPages.hovering=true;wait(30)
+      check(findChild(overviewPages,"overviewCustomize").visible,"Settings gear is hidden during hover preview")
+      var hoverDnd=findChild(overviewPages,"controlFavorite-dnd")
+      var hoverAudio=findChild(overviewPages,"controlFavorite-audio")
+      var hoverAll=findChild(overviewPages,"controlAll")
+      check(hoverDnd.enabled && hoverAudio.enabled && hoverAll.enabled,"Favorite controls are not interactive during hover preview")
+      var beforeHoverDnd=service.doNotDisturb
+      hoverDnd.clicked();wait(20)
+      check(service.doNotDisturb!==beforeHoverDnd,"Hover favorite quick toggle did not execute")
+      hoverAudio.clicked()
+      tryVerify(function(){return overviewPages.expanded && overviewPages.controls && overviewControl.item && overviewControl.item.opened},4000)
+      findChild(overviewPages,"controlBack").clicked();wait(30)
+      overviewPages.expanded=true;overviewPages.hovering=false;wait(20)
       actions.layoutState.move("main","network","audio")
       actions.layoutState.toggle("microphone")
       actions.layoutState.resize("network",3,2)
       actions.layoutState.label("network","Connections","◎")
       actions.layoutState.addSection("network","Devices")
       actions.layoutState.section(view.controlLayout.order[0],"Devices",1)
+      actions.layoutState.place("monitors",2,7)
       wait(50)
       console.log("CONTROLS_PASS");Qt.quit()
     }

@@ -28,6 +28,15 @@ Island.ModuleView {
   onObservingChanged:sync()
   Component.onCompleted:sync()
   Component.onDestruction:if(observedBackend) observedBackend.watch(root,false)
+  property string pendingSection:""
+  readonly property bool inDetail:!!presentation && presentation.detail
+  onInDetailChanged: {
+    if(inDetail && pendingSection!=="") {
+      var key=pendingSection
+      pendingSection=""
+      Qt.callLater(function(){if(root.inDetail) content.openSection(key,true)})
+    } else if(!inDetail) pendingSection=""
+  }
   function back(){if(content.section || content.editing || content.adding) {content.back();return true}return false}
   Island.ControlsView {
     id:content;objectName:"islandControls"
@@ -37,10 +46,14 @@ Island.ModuleView {
     height:root.inPanel ? Math.max(root.height,root.presentation.pageHeight) : root.height
     service:root.presentation.service;strings:root.presentation.strings;bar:root.presentation.bar
     settings:root.presentation.settings;externalFeedback:root.presentation.feedback
-    favoritesInteractive:root.presentation.expanded
+    favoritesInteractive:root.presentation.expanded || root.presentation.hovering
     favoriteMode:!root.presentation.detail
     favoriteSize:root.presentation.size || "standard"
-    onSectionRequested:key=>{root.detailsRequested();Qt.callLater(function(){if(root.presentation.detail) content.openSection(key,true)})}
+    onSectionRequested:key=>{
+      root.pendingSection=key
+      if(root.inDetail) {root.pendingSection="";content.openSection(key,true)}
+      else root.detailsRequested()
+    }
     onSummaryRequested:if(root.presentation.detail) root.detailsRequested()
     onAllRequested:root.detailsRequested()
     active:root.presentation.active
