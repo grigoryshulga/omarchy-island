@@ -11,12 +11,13 @@ FeedbackButton {
   readonly property bool rounded: Style.cornerRadius > 0
   radius: rounded ? width/2 : 0
   color: "transparent"
-  borderSpec: Border.none()
+  borderSpec: _showFocusRing ? _focusBorderSpec : Border.none()
   focusable: true
   Canvas {
     id: face
     objectName: "playPauseFace"
     anchors.fill: parent
+    anchors.margins: root._showFocusRing ? 2 + Style.space(1) : 0
     antialiasing: true
     property bool playing: root.playing
     property bool rounded: root.rounded

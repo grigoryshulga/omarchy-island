@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import Quickshell.Networking
 import Quickshell.Services.Pipewire
 import qs.Commons
 import qs.Commons as Commons
@@ -12,13 +13,26 @@ import "SettingsModel.mjs" as Settings
 Item {
   id: root
   property var consumers: []
+  property var nightLightService: null
+  property var idleService: null
+  property var remoteService: null
   property bool updateAvailable: false
-  function refreshUpdate() {if(!updateProbe.running) updateProbe.running=true}
+  property bool updateRefreshPending: false
+  function refreshUpdate() {
+    if(updateProbe.running) {updateRefreshPending=true;return}
+    updateRefreshPending=false;updateProbe.running=true
+  }
   function clearUpdate() {updateAvailable=false}
   property bool recording: false
   property bool remoteActive: false
+  property var remotePeers: []
   property bool nightLight: false
   property bool stayAwake: false
+  property var appInhibitors: []
+  property bool passwordlessSudo: false
+  property bool passwordlessLogin: false
+  property bool sudoRefreshPending: false
+  property bool loginRefreshPending: false
   property bool nightLightKnown: false
   property bool stayAwakeKnown: false
   Commons.Translations {id:strings;directory:Qt.resolvedUrl("i18n")}
@@ -42,28 +56,76 @@ Item {
   property string osdScreen: ""
   property int osdSerial: 0
 
-  function attach(item) {if(consumers.indexOf(item)<0) consumers=consumers.concat([item]);refresh();if(consumers.length===1) showDownload()}
+  function attach(item) {
+    if(consumers.indexOf(item)<0) consumers=consumers.concat([item])
+    if(consumers.length===1) {
+      refreshAll()
+      showDownload()
+    } else {
+      refresh()
+    }
+  }
   function detach(item) {consumers=consumers.filter(function(c){return c!==item});if(!consumers.length) hideOsd()}
   function status(target) {
     var reply=IpcRegistry.call(target,"status",[])
     try {return reply.ran ? JSON.parse(reply.output) : {}} catch(e) {return {}}
   }
-  function refreshControls() {
-    var night=status("nightlight").enabled,awake=status("idle").stayAwake
-    if(typeof night==="boolean") {
-      if(nightLightKnown && night!==nightLight) announceMode("nightLight",night)
-      nightLight=night;nightLightKnown=true
-    }
+  function syncNightLight(night) {
+    if(typeof night!=="boolean") return
+    if(nightLightKnown && night!==nightLight) announceMode("nightLight",night)
+    nightLight=night;nightLightKnown=true
+  }
+  function syncIdle(awake,inhibitors) {
     if(typeof awake==="boolean") {
       if(stayAwakeKnown && awake!==stayAwake) announceMode("stayAwake",awake)
       stayAwake=awake;stayAwakeKnown=true
     }
+    if(Array.isArray(inhibitors)) appInhibitors=inhibitors
+  }
+  function syncRemote(active,peers) {
+    remoteActive=!!active
+    remotePeers=Array.isArray(peers) ? peers : []
+  }
+  onNightLightServiceChanged:if(nightLightService) syncNightLight(nightLightService.enabled)
+  onIdleServiceChanged:if(idleService) syncIdle(idleService.stayAwake,Array.isArray(idleService.appInhibitors) ? idleService.appInhibitors : [])
+  onRemoteServiceChanged:if(remoteService) syncRemote(remoteService.active,remoteService.peers)
+  function refreshControls() {
+    if(nightLightService) syncNightLight(nightLightService.enabled)
+    else syncNightLight(status("nightlight").enabled)
+    if(idleService) {
+      syncIdle(idleService.stayAwake,Array.isArray(idleService.appInhibitors) ? idleService.appInhibitors : undefined)
+    } else {
+      var idleStatus=status("idle")
+      syncIdle(idleStatus.stayAwake,Array.isArray(idleStatus.appInhibitors) ? idleStatus.appInhibitors : undefined)
+    }
+  }
+  function refreshSudo() {
+    if(sudoProbe.running) {sudoRefreshPending=true;return}
+    sudoRefreshPending=false;sudoProbe.running=true
+  }
+  function refreshLogin() {
+    if(loginProbe.running) {loginRefreshPending=true;return}
+    loginRefreshPending=false;loginProbe.running=true
+  }
+  function refreshSecurity() {
+    refreshSudo()
+    refreshLogin()
+  }
+  function scheduleSecurityRefresh() {
+    securityRefreshDelay.restart()
   }
   function refresh() {
     if(!consumers.length) return
     refreshControls()
     if(!recordingProbe.running) recordingProbe.running=true
-    if(!remoteProbe.running) remoteProbe.running=true
+    if(!remoteService && !remoteProbe.running) remoteProbe.running=true
+  }
+  function refreshAll() {
+    refreshControls()
+    if(!recordingProbe.running) recordingProbe.running=true
+    if(remoteService && typeof remoteService.refresh==="function") remoteService.refresh()
+    else if(!remoteService && !remoteProbe.running) remoteProbe.running=true
+    refreshSecurity()
   }
   function hideOsd() {osdLife.stop();osdActive=false}
   function showOsd(raw) {
@@ -96,10 +158,33 @@ Item {
     active:root.consumers.length>0
     onSwitched:language=>root.showOsd(JSON.stringify({icon:"layout",message:language,duration:1200}))
   }
+  Connections {
+    target:root.nightLightService
+    ignoreUnknownSignals:true
+    function onEnabledChanged() {if(root.nightLightService) root.syncNightLight(root.nightLightService.enabled)}
+  }
+  Connections {
+    target:root.idleService
+    ignoreUnknownSignals:true
+    function onStayAwakeChanged() {if(root.idleService) root.syncIdle(root.idleService.stayAwake,undefined)}
+    function onAppInhibitorsChanged() {if(root.idleService && Array.isArray(root.idleService.appInhibitors)) root.appInhibitors=root.idleService.appInhibitors}
+  }
+  Connections {
+    target:root.remoteService
+    ignoreUnknownSignals:true
+    function onActiveChanged() {if(root.remoteService) root.remoteActive=!!root.remoteService.active}
+    function onPeersChanged() {if(root.remoteService) root.remotePeers=Array.isArray(root.remoteService.peers) ? root.remoteService.peers : []}
+  }
   PwObjectTracker {objects:root.microphone ? [root.microphone] : []}
   Timer {id:osdLife;interval:1200;onTriggered:root.osdActive=false}
-  Timer {interval:500;repeat:true;running:root.consumers.length>0;onTriggered:root.refreshControls()}
+  Timer {interval:500;repeat:true;running:root.consumers.length>0 && (!root.nightLightService || !root.idleService);onTriggered:root.refreshControls()}
   Timer {interval:root.recording || root.remoteActive ? 2000 : 10000;repeat:true;running:root.consumers.length>0;onTriggered:root.refresh()}
+  FileView {
+    path:Quickshell.env("HOME") ? Quickshell.env("HOME")+"/.local/state/omarchy/indicators" : ""
+    watchChanges:true;printErrors:false
+    onFileChanged:if(root.consumers.length) {root.refreshControls();root.refreshSecurity()}
+  }
+  Timer {id:securityRefreshDelay;interval:450;onTriggered:if(root.consumers.length) root.refreshSecurity()}
   Connections {target:Hyprland;function onRawEvent(event) {if(event && event.name==="screencast") captureChange.restart()}}
   Timer {id:captureChange;interval:150;onTriggered:root.refresh()}
   FileView {
@@ -117,11 +202,16 @@ Item {
     onFileChanged: {reload();updateDebounce.restart()}
   }
   Timer {id:updateDebounce;interval:3000;onTriggered:if(root.consumers.length) root.refreshUpdate()}
+  readonly property bool online: Networking.connectivity === NetworkConnectivity.Full
+  onOnlineChanged: if(online && consumers.length>0) refreshUpdate()
   Process {
     id:updateProbe
     command:["omarchy-update-available"]
     // QProcess::NormalExit is 0; Quickshell does not export its enum.
-    onExited:(code,status)=>{if(status===0 && (code===0 || code===1)) root.updateAvailable=code===0}
+    onExited:(code,status)=>{
+      if(status===0 && (code===0 || code===1)) root.updateAvailable=code===0
+      if(root.updateRefreshPending) Qt.callLater(root.refreshUpdate)
+    }
   }
   Process {
     id:recordingProbe
@@ -134,7 +224,41 @@ Item {
     property string output: ""
     onStarted:output=""
     stdout:StdioCollector {waitForEnd:true;onStreamFinished:remoteProbe.output=text}
-    onExited:code=>Qt.callLater(function(){if(code===0) root.remoteActive=remoteProbe.output.split("\n").some(function(line){return /^\d+(?:\s|$)/.test(line.trim())})})
+    onExited:code=>Qt.callLater(function(){
+      if(code===0 && !root.remoteService) {
+        var active=false,peers=[]
+        var lines=remoteProbe.output.split("\n")
+        for(var i=0;i<lines.length;i++) {
+          var parts=lines[i].trim().split(/\s+/)
+          if(!/^\d+$/.test(parts[0])) continue
+          active=true
+          var peer=parts[1] || ""
+          if(peer!=="" && peers.indexOf(peer)===-1) peers.push(peer)
+        }
+        root.remoteActive=active
+        root.remotePeers=peers
+      }
+    })
   }
-  Timer {interval:6000;running:recordingProbe.running || remoteProbe.running;onTriggered:{recordingProbe.running=false;remoteProbe.running=false}}
+  Process {
+    id:sudoProbe
+    command:["omarchy-sudo-passwordless","--active"]
+    onExited:(code,status)=>{
+      root.passwordlessSudo=code===0 && status===0
+      if(root.sudoRefreshPending) Qt.callLater(root.refreshSudo)
+    }
+  }
+  Process {
+    id:loginProbe
+    command:["omarchy-setup-security-passwordless-login","--active"]
+    onExited:(code,status)=>{
+      root.passwordlessLogin=code===0 && status===0
+      if(root.loginRefreshPending) Qt.callLater(root.refreshLogin)
+    }
+  }
+  Timer {
+    interval:6000
+    running:recordingProbe.running || remoteProbe.running || sudoProbe.running || loginProbe.running
+    onTriggered:{recordingProbe.running=false;remoteProbe.running=false;sudoProbe.running=false;loginProbe.running=false}
+  }
 }

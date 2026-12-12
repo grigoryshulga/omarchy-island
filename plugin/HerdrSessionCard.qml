@@ -93,7 +93,7 @@ ContainerSurface {
           // Match T3's title target geometry without implying an unsupported action.
           Item {
             Layout.fillWidth:true;Layout.minimumWidth:0
-            implicitHeight:titleLabel.implicitHeight+Style.space(4)
+            implicitHeight:titleLabel.implicitHeight+Design.gap.tight
             PlainText {
               id:titleLabel;objectName:"herdrSessionTitle"
               anchors.left:parent.left;anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter

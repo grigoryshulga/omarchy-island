@@ -56,6 +56,7 @@ Island.ModuleView {
   FeedbackButton {
     objectName:"moduleIndicatorAction"
     anchors.fill:parent;focusable:true;focusOnClick:false
+    tooltipEnabled:false;bar:root.presentation.bar;suppressBarTooltip:!!root.presentation.popupOpen
     horizontalPadding:0;verticalPadding:0
     tooltipText:root.tooltip ? "OpenBot · "+root.tooltip : root.presentation.strings.t("indicator.openModule").arg("OpenBot")
     onClicked:root.detailsRequested()

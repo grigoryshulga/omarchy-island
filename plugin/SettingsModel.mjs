@@ -6,8 +6,10 @@ const validators = {clockLayout:ClockLayout.valid};
 var defaults = {
   clockLayout: null,
   panelShape: "pill", panelBackground: "theme",
+  panelHostBarWidgets: false, panelWorkspaces: false, panelTray: false, panelActiveWindow: false, panelCamera: false,
   hoverPreview: true, hoverDelay: 140, openingPage: "overview",
-  panelAnimation: true, animationsEnabled: true, cursorEffectsEnabled: true,
+  suppressFullscreenToasts: true, externalActivitiesEnabled: true,
+  panelAnimation: true, animationsEnabled: true, cursorEffectsEnabled: true, radialBraille: true,
   indicatorRecording: true, indicatorRemote: true, indicatorUpdate: true,
   indicatorMicrophone: true, indicatorDnd: true, indicatorNightLight: true, indicatorStayAwake: true,
   osdVolume: true, osdBrightness: true, osdKeyboard: true, osdLayout: true,
@@ -50,20 +52,29 @@ function osdAllowed(settings, kind) { var key = osdKey(kind); return !key || get
 // Row labels and option labels use settings.<key> and settings.option.<value>.
 var sections = [
   {id:"general",groups:[
-    {id:"opening",rows:[{key:"hoverPreview"},{key:"hoverDelay",type:"delay",dependsOn:"hoverPreview"},{key:"openingPage",type:"choice"}]},
-    {id:"animations",rows:[{key:"panelAnimation"},{key:"animationsEnabled"},{key:"cursorEffectsEnabled"}]}
+    {id:"opening",rows:[{key:"hoverPreview"},{key:"hoverDelay",type:"delay",dependsOn:"hoverPreview"},{key:"openingPage",type:"choice"},{key:"suppressFullscreenToasts"}]},
+    {id:"animations",rows:[{key:"panelAnimation"},{key:"animationsEnabled"},{key:"cursorEffectsEnabled"},{key:"radialBraille",dependsOn:"cursorEffectsEnabled"}]}
   ]},
-  {id:"panel",groups:[{id:"appearance",rows:[
-    {key:"panelShape",type:"choice"},
-    {key:"panelBackground",type:"choice"}
-  ]}]},
+  {id:"panel",groups:[
+    {id:"appearance",rows:[
+      {key:"panelShape",type:"choice"},
+      {key:"panelBackground",type:"choice"}
+    ]},
+    {id:"panelWidgets",rows:[
+      {key:"panelHostBarWidgets"},
+      {key:"panelWorkspaces"},
+      {key:"panelTray"},
+      {key:"panelActiveWindow"},
+      {key:"panelCamera"}
+    ]}
+  ]},
   {id:"alerts",groups:[
+    {id:"liveActivities",rows:[{key:"externalActivitiesEnabled"}]},
     {id:"events",description:true,rows:[{key:"osdVolume"},{key:"osdBrightness"},{key:"osdKeyboard"},{key:"osdLayout"},{key:"osdMicrophone"},{key:"osdModes"}]}
   ]},
-  {id:"modules",groups:[
-
-  ]},
-  {id:"limits",groups:[]}
+  {id:"modules",groups:[]},
+  {id:"agents",groups:[]},
+  {id:"system",groups:[]}
 ]
 for (const entry of definitions) {
   for (const key of Object.keys(entry.defaults || {})) {

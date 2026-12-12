@@ -47,6 +47,7 @@ ColumnLayout {
     wrapMode: Text.Wrap
   }
   RowLayout {
+    spacing: Design.gap.small
     layoutDirection: Commons.I18n.rightToLeft ? Qt.RightToLeft : Qt.LeftToRight
     FeedbackButton {
       id: cancelButton

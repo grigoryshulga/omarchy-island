@@ -29,6 +29,8 @@ FeedbackButton {
     Item {Layout.fillWidth:true;visible:root.iconOnly}
     PlainText {
       id:glyph
+      Layout.alignment:Qt.AlignVCenter
+      verticalAlignment:Text.AlignVCenter
       text:root.glyph;font.pixelSize:root.compact ? Style.font.icon : Style.font.iconLarge;color:root.glyphColor
       IndicatorGlow {anchors.centerIn:parent;active:root.effectsActive && root.selected && root.visible;accent:root.glyphColor;z:-1}
     }
@@ -36,7 +38,7 @@ FeedbackButton {
       objectName:"controlStateLed"
       visible:root.showLed
       Layout.alignment:Qt.AlignVCenter
-      width:Style.space(5);height:width;radius:width/2
+      width:Style.space(5);height:width;radius:Style.cornerRadius>0 ? width/2 : 0
       color:root.selected ? root.glyphColor : Design.secondaryText
       opacity:root.selected ? 1 : 0.35
       FeedbackButton {
@@ -56,7 +58,7 @@ FeedbackButton {
       IndicatorGlow {anchors.centerIn:parent;active:root.effectsActive && root.selected && root.visible;accent:root.glyphColor;width:Style.space(34);height:width}
     }
     Item {Layout.fillWidth:true;visible:root.iconOnly}
-    PlainText {visible:!root.iconOnly;Layout.fillWidth:true;text:root.title;typeRole:"title";font.pixelSize:root.compact ? Design.type.label : Design.type.title;elide:Text.ElideRight}
-    PlainText {visible:root.drillDown && !root.iconOnly;text:Commons.I18n.rightToLeft ? "󰅁" : "󰅂";color:Design.secondaryText;font.pixelSize:Style.font.iconSmall}
+    PlainText {visible:!root.iconOnly;Layout.fillWidth:true;Layout.alignment:Qt.AlignVCenter;verticalAlignment:Text.AlignVCenter;text:root.title;typeRole:"title";font.pixelSize:root.compact ? Design.type.label : Design.type.title;elide:Text.ElideRight}
+    PlainText {visible:root.drillDown && !root.iconOnly;Layout.alignment:Qt.AlignVCenter;verticalAlignment:Text.AlignVCenter;text:Commons.I18n.rightToLeft ? "󰅁" : "󰅂";color:Design.secondaryText;font.pixelSize:Style.font.iconSmall}
   }
 }

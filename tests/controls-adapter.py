@@ -142,6 +142,70 @@ ShellRoot {
         keyClick(Qt.Key_Left, Qt.ControlModifier)
         compare(JSON.stringify(page.moves), "[1,-1]")''')
 
+    def test_camera_bar_widget_adaptation_and_validation(self):
+        camera_dir = Path('/usr/share/omarchy/shell/plugins/panels/camera')
+        before = {p.relative_to(camera_dir): p.read_bytes() for p in camera_dir.rglob('*') if p.is_file()}
+        output = adapter.build(camera_dir, 'Panel.qml', self.cache, 'omarchy.camera', helpers)
+        self.assertTrue(output.is_file())
+        self.assertEqual(before, {p.relative_to(camera_dir): p.read_bytes() for p in camera_dir.rglob('*') if p.is_file()})
+
+        for name in ('Commons', 'Ui'):
+            path = self.root / name
+            if not path.exists():
+                path.symlink_to(Path('/usr/share/omarchy/shell') / name)
+        island = self.root / 'Island'
+        if not island.exists():
+            island.symlink_to(project / 'plugin')
+        (self.root / 'shell.qml').write_text('''import QtQuick
+import QtTest
+import Quickshell
+import qs.Commons as Commons
+import "Island" as Island
+ShellRoot {
+  FloatingWindow {
+    visible: true; implicitWidth: 400; implicitHeight: 480
+    Loader { id: panel; anchors.fill: parent; source: "''' + output.as_uri() + '''" }
+    TestCase {
+      id: test; when: false
+      function run() {
+        tryCompare(panel, "status", Loader.Ready)
+        var page = panel.item
+        compare(page.moduleName, "omarchy.camera")
+        verify(!page.manageIpc, "Embedded camera panel must not own global IPC")
+        verify(page.visible, "Embedded camera root must stay visible")
+        page.open()
+        tryCompare(page, "opened", true)
+        var host = findChild(page, "inlinePanelViewport")
+        verify(host && host.visible && host.width > 0 && host.height > 0, "Adapted PopupCard viewport is missing")
+        page.close()
+        tryCompare(page, "opened", false)
+        console.log("ADAPTER_CAMERA_PASS")
+        Qt.quit()
+      }
+    }
+    Timer { interval: 100; running: true; onTriggered: {
+      try { test.run() } catch(error) { console.log("ADAPTER_CAMERA_FAIL", error, error.stack); Qt.quit() }
+    }}
+  }
+}
+''')
+        result = subprocess.run(['qs', '-p', str(self.root), '--no-color'],
+                                env=dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software'),
+                                capture_output=True, text=True, timeout=10)
+        assert_qml_pass(result, 'ADAPTER_CAMERA_PASS')
+
+        # Narrow BarWidget + PopupCard validation rejections.
+        bad_sources = [
+            'import QtQuick\nimport qs.Ui\nBarWidget { id: root }\n',
+            'import QtQuick\nimport qs.Ui\nBarWidget { id: root; property bool opened: false; function open() {} function close() {} PopupCard {} PopupCard {} }\n',
+            'import QtQuick\nimport qs.Ui\nBarWidget { id: root; function close() {} PopupCard {} }\n',
+            'import QtQuick\nimport qs.Ui\nBarWidget { id: root; property bool opened: false; function open() {} function close() {} PopupCard { unknownCardProp: true } }\n',
+        ]
+        for bad in bad_sources:
+            with self.subTest(bad=bad):
+                with self.assertRaises(adapter.AdaptationError):
+                    adapter.adapt_qml(bad, helpers)
+
     def test_rejects_new_host_contract(self):
         (self.source / 'Panel.qml').write_text(SOURCE.replace('id: panel', 'id: panel\n    unknownFutureProperty: true'))
         with self.assertRaisesRegex(adapter.AdaptationError, 'unknownFutureProperty'):

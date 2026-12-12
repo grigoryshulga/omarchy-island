@@ -42,6 +42,17 @@ BarWidget {
   function activateIndicator(mode) {
     if (mode==="update") {
       execute(["omarchy-launch-floating-terminal-with-presentation","omarchy-update"])
+    } else if (mode==="passwordlessSudo") {
+      execute(["omarchy-sudo-passwordless","--disable"])
+      if (indicators && typeof indicators.scheduleSecurityRefresh === "function") indicators.scheduleSecurityRefresh()
+      else if (indicators && typeof indicators.refreshSecurity === "function") Qt.callLater(indicators.refreshSecurity)
+    } else if (mode==="passwordlessLogin") {
+      execute(["omarchy-setup-security-passwordless-login","--disable"])
+      if (indicators && typeof indicators.scheduleSecurityRefresh === "function") indicators.scheduleSecurityRefresh()
+      else if (indicators && typeof indicators.refreshSecurity === "function") Qt.callLater(indicators.refreshSecurity)
+    } else if (mode==="keyboardLayout") {
+      if (IpcRegistry.call("shell", "cycleInput", []).ran) return
+      execute(["hyprctl","switchxkblayout","current","next"])
     } else if (mode==="remote") {
       openControls()
     } else if (mode==="dnd") {
@@ -80,7 +91,8 @@ BarWidget {
   property Item overlayReturnFocus: null
   property int selectedPage:1
   readonly property bool controlsMode:selectedPage===1 && previewContent.controls
-  readonly property bool calendarMode:selectedPage===2
+  readonly property string detailPage:previewContent.detailPage
+  readonly property bool calendarMode:selectedPage===2 && !activeOverlay
   readonly property bool weatherMode:selectedPage===3
   property bool hoverOpen: false
   property string alertKind: ""
@@ -89,8 +101,11 @@ BarWidget {
   readonly property bool opened: pinned
   readonly property bool popupOpen: preview.open
   onPopupOpenChanged: if (popupOpen && bar && bar.hideTooltip) bar.hideTooltip(trigger)
+  readonly property bool sessionLocked: !!(bar && ("sessionLocked" in bar) && bar.sessionLocked)
+  onSessionLockedChanged: if (sessionLocked) close(true)
   readonly property string screenName: root.QsWindow.window && root.QsWindow.window.screen ? root.QsWindow.window.screen.name : ""
   readonly property string alertScreen: !service || alertKind==="media" ? ""
+    : alertKind==="external" ? (service.externalTargetScreen || "")
     : alertKind==="openbot" ? service.openbotTargetScreen : alertKind==="herdr" ? service.herdrTargetScreen : alertKind==="t3" ? service.t3TargetScreen : service.targetScreen || ""
   readonly property bool alertOnScreen: !alertScreen || alertScreen===screenName
   readonly property bool showAlert: alertKind !== "" && alertOnScreen
@@ -104,7 +119,7 @@ BarWidget {
     const count = service.notifications && !row.downloadPath ? service.notifications.toastCount : 0
     const suffix = count>1 ? strings.tn("notifications.new",count).arg(Commons.I18n.formatNumber(count)) : "00:00"
     const header = toastCaptionMetrics.advanceWidth(Model.source(row).slice(0, 64) + "  " + suffix) + Style.space(24)
-    return Math.min(Style.space(440), Math.max(Style.space(192), Math.max(title, body, header) + Style.space(40)))
+    return Math.min(Style.space(440), Math.max(Style.space(192), Math.max(title, body, header) + Style.space(row.downloadPath ? 88 : 48)))
   }
   property real toastOpacity: 1
   readonly property real displayScale: root.QsWindow.window ? root.QsWindow.window.devicePixelRatio : 1
@@ -119,11 +134,21 @@ BarWidget {
     updateSetting(vertical ? "verticalFormat" : "format",Clock.nextClockFormat(ring,configuredFormat))
   }
   function cyclePage(step) {
+    if (!pinned && previewContent.enabledPages.length <= 1) { openOverview(); return }
     var index=selectedPage
     previewContent.requestPage(Settings.nextPage(previewContent.enabledPages,index,step))
   }
-  readonly property string barText: !standalone && showAlert && alertKind!=="t3" && alertKind!=="herdr" && alertKind!=="openbot" && service && (alertKind!=="notification" || stripNotification) ? (alertKind === "notification" && service.latest ? (service.latest.downloadPath ? "󰇚  " : "󰂚  ") + service.latest.summary : "󰝚  " + strings.t("nowPlaying")) : clockText
+  readonly property string barText: !standalone && showAlert && alertKind!=="t3" && alertKind!=="herdr" && alertKind!=="openbot" && alertKind!=="external" && service && (alertKind!=="notification" || stripNotification) ? (alertKind === "notification" && service.latest ? (service.latest.downloadPath ? "󰇚  " : "󰂚  ") + service.latest.summary : "󰝚  " + strings.t("nowPlaying")) : clockText
+  readonly property bool toastCardHovered: showAlert && !pinned && !hoverOpen && preview.containsMouse
+  readonly property bool barPointerHovered: barHover.hovered || nowPointerInside
   readonly property bool isHovered: barHover.hovered || nowPointerInside || preview.containsMouse
+  onToastCardHoveredChanged: {
+    if (toastCardHovered) alertLife.stop()
+    else if (showAlert && !pinned && !hoverOpen) {
+      alertLife.interval = Math.min(alertLife.interval, 1800)
+      alertLife.restart()
+    }
+  }
   HoverHandler {
     id:barHover
     enabled: !root.standalone || root.pillInteractive
@@ -148,7 +173,12 @@ BarWidget {
     contentExpanded=true;pinned=true;hoverOpen=false;alertKind="";lastOpenedPage=index
     activateWeather()
     previewContent.enterPage(index)
-    Qt.callLater(function(){if (root.pinned && !root.activeOverlay) previewContent.forceActiveFocus()})
+    Qt.callLater(function(){
+      if (root.pinned && !root.activeOverlay) {
+        var page = previewContent.currentPage()
+        if (!page || !page.focusPrimary()) previewContent.forceActiveFocus()
+      }
+    })
   }
   function open() {openPage(Settings.openingPage(settings,lastOpenedPage))}
   function openOverview() {openPage(1)}
@@ -166,14 +196,23 @@ BarWidget {
     nowPointerInside=false
     nowHover=false
   }
+  Timer {
+    id: nowLeaveGrace
+    interval: 150
+    onTriggered: if (!root.nowPointerInside && barHover.hovered && !preview.containsMouse) root.nowHover = false
+  }
   function trackNowHover(inside,activity) {
     nowPointerInside=inside
     // Keep the activity preview during the pointer crossing to its surface.
-    if (inside) {hoveredActivity=activity;nowHover=true}
-    else Qt.callLater(function(){if(!root.nowPointerInside && barHover.hovered && !preview.containsMouse) nowHover=false})
+    if (inside) {nowLeaveGrace.stop();hoveredActivity=activity;nowHover=true}
+    else nowLeaveGrace.restart()
   }
   function openNow(activity) {
     if (!activity) return
+    if (activity.kind === "external") {
+      openModuleDetails("now", NowActivity.target(activity))
+      return
+    }
     openModuleDetails(activity.kind,NowActivity.target(activity))
   }
   function openModuleDetails(moduleId,target) {
@@ -210,6 +249,46 @@ BarWidget {
   function ipcStatus() {
     return JSON.stringify({pinned:pinned,page:pinned && activeOverlay ? activeOverlay : controlsMode ? "controls" : weatherMode ? "weather" : calendarMode ? "calendar" : "inbox",hover:hoverOpen,alert:alertKind,service:!!service,screen:screenName,appearance:preview.entranceStyle || "legacy"})
   }
+  function ipcState() {
+    var timers = service && service.modules ? service.modules.timers : null
+    return JSON.stringify({
+      pinned: pinned,
+      page: pinned && activeOverlay ? activeOverlay : controlsMode ? "controls" : weatherMode ? "weather" : calendarMode ? "calendar" : "inbox",
+      detailPage: previewContent.detailPage,
+      hover: hoverOpen,
+      alert: alertKind,
+      screen: screenName,
+      appearance: preview.entranceStyle || "legacy",
+      dnd: !!(service && service.doNotDisturb),
+      notifications: service && service.activeEntries ? service.activeEntries.length : 0,
+      downloads: service ? service.activeDownloads : 0,
+      externalActivities: service && service.externalActivities ? service.externalActivities.length : 0,
+      activities: activities.map(function(a) { return { id: a.id, kind: a.kind } }),
+      indicators: indicators ? {
+        recording: !!indicators.recording,
+        remote: !!indicators.remoteActive,
+        remotePeers: indicators.remotePeers || [],
+        nightLight: !!indicators.nightLight,
+        stayAwake: !!indicators.stayAwake,
+        appInhibitors: indicators.appInhibitors || [],
+        micMuted: !!indicators.microphoneMuted,
+        updateAvailable: !!indicators.updateAvailable,
+        passwordlessSudo: !!indicators.passwordlessSudo,
+        passwordlessLogin: !!indicators.passwordlessLogin
+      } : null,
+      media: service && service.hasMedia && service.player ? {
+        playing: !!service.playing,
+        player: service.player.identity || "",
+        title: service.player.trackTitle || "",
+        artist: service.player.trackArtist || ""
+      } : null,
+      timers: timers ? {
+        ready: !!timers.ready,
+        activeMode: timers.activeMode || "",
+        records: timers.records
+      } : null
+    })
+  }
   function openSettings() {
     var overview = previewContent.pageObject(1)
     if (overview) overview.openSettings()
@@ -222,29 +301,29 @@ BarWidget {
     alertKind = ""
     alertLife.stop()
   }
-  readonly property bool automaticPopupBlocked: standalone && !!bar && !!bar.activePopout
+  readonly property bool automaticPopupBlocked: !!bar && !!bar.activePopout
     && bar.activePopout !== popupCoordinator && bar.activePopout.pinned === true
   function needsAgentInput(kind,row) {
-    return !!row && (kind==="t3" ? !!row.requestId : kind==="herdr" ? row.status==="blocked" : kind==="openbot" && row.status==="attention")
+    return !!row && (kind==="t3" ? !!row.requestId : kind==="herdr" ? row.status==="blocked" : kind==="openbot" ? row.status==="attention" : kind==="external" && (row.state==="attention" || row.state==="error"))
   }
   function showAgentActivity(kind,row,screen) {
-    if(!row || service.doNotDisturb || pinned || hoverOpen || automaticPopupBlocked || alertKind==="notification" || !Settings.get(settings,"overviewEnabled")) return
+    if(!row || service.doNotDisturb || sessionLocked || pinned || hoverOpen || automaticPopupBlocked || dictationOverlay.presented || alertKind==="notification" || !Settings.get(settings,"overviewEnabled")) return
     if(screen && screen!==screenName) return
-    const current=alertKind==="t3" ? service.latestT3 : alertKind==="herdr" ? service.latestHerdr : alertKind==="openbot" ? service.latestOpenBot : null
+    const current=alertKind==="t3" ? service.latestT3 : alertKind==="herdr" ? service.latestHerdr : alertKind==="openbot" ? service.latestOpenBot : alertKind==="external" ? service.latestExternal : null
     if (alertKind!==kind && needsAgentInput(alertKind,current) && !needsAgentInput(kind,row)) return
     contentExpanded=false;selectedPage=1
     alertKind=kind;alertLife.interval=4000;alertLife.restart()
     Qt.callLater(notificationWaves.play)
   }
   function showNotification() {
-    if (!service || !service.latest || (service.targetScreen && service.targetScreen!==screenName) || pinned || automaticPopupBlocked) return
+    if (!service || !service.latest || sessionLocked || (service.targetScreen && service.targetScreen!==screenName) || pinned || hoverOpen || automaticPopupBlocked || dictationOverlay.presented) return
     const sameSeries=notificationToast && !service.latest.downloadPath && service.notifications && service.notifications.toastCount>1
     if (!sameSeries && adaptiveToast && preview.open && Preferences.panelDuration(1) > 0) {
       toastSwap.stop()
       toastOpacity = 0
       toastSwap.start()
     }
-    contentExpanded = false; alertKind = "notification"; alertLife.interval = Number(setting("notificationDuration",5000)); alertLife.restart()
+    contentExpanded = false; alertKind = "notification"; alertLife.interval = Settings.get(settings,"notificationDuration"); alertLife.restart()
     if (!sameSeries) Qt.callLater(notificationWaves.play)
   }
   function syncSettings() {
@@ -255,8 +334,7 @@ BarWidget {
     if(service && service.modules && service.modules.media) service.modules.media.allowedPlayers=Array.isArray(setting("musicApps",null)) ? setting("musicApps",[]) : []
   }
   function updateSetting(key,value) {
-    if(key==="weatherTemperatureUnit" && ["celsius","fahrenheit","kelvin"].indexOf(value)<0) return
-    if(["recentMullvadRegions","weatherTemperatureUnit","format","verticalFormat"].indexOf(key)<0 && !Settings.valid(key,value)) return
+    if(["recentMullvadRegions","format","verticalFormat"].indexOf(key)<0 && !Settings.valid(key,value)) return
     var entry={id:root.moduleName}
     for(var name in root.settings) if(name!=="id") entry[name]=root.settings[name]
     entry[key]=value
@@ -286,16 +364,27 @@ BarWidget {
   onSignatureChanged: {
     // Route this track change once. Focus changes alone never move or replay a toast.
     dismissAlert("media")
-    if (Settings.get(settings,"trackAlerts") && service && service.playing && !service.doNotDisturb
+    if (Settings.get(settings,"trackAlerts") && service && service.playing && !service.doNotDisturb && !sessionLocked
         && (!service.focusedScreenName || service.focusedScreenName===screenName)
-        && !pinned && !hoverOpen && !automaticPopupBlocked && !alertKind) {
+        && !pinned && !hoverOpen && !automaticPopupBlocked && !dictationOverlay.presented && !alertKind) {
       alertKind = "media"; alertLife.interval = 3000; alertLife.restart()
     }
   }
-  onShowOsdChanged: if(!showOsd && isHovered && !pinned && !hoverOpen && !hoverSuppressed) hoverDelay.restart()
+  onShowOsdChanged: if(!showOsd && barPointerHovered && !pinned && !hoverOpen && !hoverSuppressed) hoverDelay.restart()
   onIsHoveredChanged: {
-    if (isHovered) { leaveGrace.stop(); if (!pinned && !hoverSuppressed && Settings.get(settings,"hoverPreview") && Settings.get(settings,"overviewEnabled")) hoverDelay.restart() }
-    else { hoverSuppressed = false; hoverDelay.stop(); leaveGrace.restart() }
+    if (isHovered) {
+      leaveGrace.stop()
+      if (!pinned && !hoverSuppressed && !toastCardHovered && (barPointerHovered || hoverOpen)
+          && Settings.get(settings,"hoverPreview") && Settings.get(settings,"overviewEnabled")) hoverDelay.restart()
+    } else {
+      if (!preview.replacingAnchor) hoverSuppressed = false
+      hoverDelay.stop()
+      leaveGrace.restart()
+    }
+  }
+  onBarPointerHoveredChanged: {
+    if (barPointerHovered && !pinned && !hoverSuppressed && !hoverOpen
+        && Settings.get(settings,"hoverPreview") && Settings.get(settings,"overviewEnabled")) hoverDelay.restart()
   }
   readonly property real clockHeight: standalone && !showOsd && osdShown <= 0
     ? clockMeasure.implicitHeight : Math.max(clockMeasure.implicitHeight, Style.space(40))
@@ -315,8 +404,22 @@ BarWidget {
       if (root.service.doNotDisturb) {
         root.dismissAlert("media")
         root.dismissAlert("t3")
+        root.dismissAlert("herdr")
         root.dismissAlert("openbot")
+        root.dismissAlert("external")
       }
+    }
+    function onExternalArrival() { root.showAgentActivity("external", root.service.latestExternal, root.service.externalTargetScreen) }
+    function onLatestExternalChanged() {
+      if (root.service && !root.service.latestExternal) root.dismissAlert("external")
+    }
+    function onNotificationHistoryRequested() {
+      if (!root.service || !root.service.focusedScreenName || root.service.focusedScreenName === root.screenName)
+        root.openModuleDetails("notifications", { tab: "history" })
+    }
+    function onNotificationKeyboardRequested() {
+      if (!root.service || !root.service.focusedScreenName || root.service.focusedScreenName === root.screenName)
+        root.openModuleDetails("notifications")
     }
     function onOpenbotArrival() { root.showAgentActivity("openbot",root.service.latestOpenBot,root.service.openbotTargetScreen) }
     function onLatestOpenBotChanged() {
@@ -349,7 +452,7 @@ BarWidget {
     onTriggered: {root.now=new Date();arm()}
     Component.onCompleted: arm()
   }
-  Timer { id: hoverDelay; interval: Settings.get(root.settings,"hoverDelay"); onTriggered: if (!root.pinned && !root.automaticPopupBlocked && !root.showOsd && !dictationOverlay.presented && root.isHovered && Settings.get(root.settings,"hoverPreview") && Settings.get(root.settings,"overviewEnabled")) { root.contentExpanded = false; root.hoverOpen = true } }
+  Timer { id: hoverDelay; interval: Settings.get(root.settings,"hoverDelay"); onTriggered: if (!root.pinned && !root.automaticPopupBlocked && !root.showOsd && !dictationOverlay.presented && !root.toastCardHovered && root.barPointerHovered && Settings.get(root.settings,"hoverPreview") && Settings.get(root.settings,"overviewEnabled")) { root.contentExpanded = false; root.hoverOpen = true } }
   Timer { id: leaveGrace; interval: 220; onTriggered: if (!root.pinned && !root.isHovered) root.hoverOpen = false }
   Timer { id: alertLife; objectName:"islandAlertLife"; interval: 3000; onTriggered: root.alertKind = "" }
   SequentialAnimation {
@@ -357,7 +460,7 @@ BarWidget {
     PauseAnimation { duration: Preferences.panelDuration(55) }
     NumberAnimation { target: root; property: "toastOpacity"; to: 1; duration: Preferences.panelDuration(145); easing.type: Easing.OutCubic }
   }
-  FontMetrics { id: toastTitleMetrics; font.family: Design.fontFamily; font.pixelSize: Design.type.body }
+  FontMetrics { id: toastTitleMetrics; font.family: Design.fontFamily; font.pixelSize: Design.type.title; font.weight: Font.DemiBold }
   FontMetrics { id: toastCaptionMetrics; font.family: Design.fontFamily; font.pixelSize: Design.type.caption }
   PlainText {id:osdMeasure;visible:false;text:root.indicators && ("osdMessage" in root.indicators) ? root.indicators.osdMessage : "";typeRole:"bar"}
   PlainText { id: clockMeasure; typeRole:"bar"; text: root.clockText; visible: false }
@@ -486,7 +589,7 @@ BarWidget {
       y: root.vertical ? parent.height-height-Style.space(6) : (parent.height-height)/2
       onActivate:mode=>root.activateIndicator(mode)
       onQuickAction:mode=>root.quickIndicatorAction(mode)
-      onPageRequested:index=>root.openPage(index)
+      onPageRequested:index=>{if (!root.activeOverlay) root.openPage(index)}
       onDetailsRequested:moduleId=>root.openModuleDetails(moduleId)
       onCalendarRequested:root.openCalendar()
       onNowRequested:activity=>root.openNow(activity)
@@ -502,6 +605,7 @@ BarWidget {
     readonly property var dictation:root.service && ("dictation" in root.service) ? root.service.dictation : null
     readonly property bool requested:!!dictation && dictation.showing && (!dictation.screenName || dictation.screenName===root.screenName)
     readonly property bool presented:item ? item.presented : requested
+    onPresentedChanged: if (!presented && root.barPointerHovered && !root.pinned && !root.hoverOpen && !root.hoverSuppressed && !root.showOsd && Settings.get(root.settings,"hoverPreview") && Settings.get(root.settings,"overviewEnabled")) hoverDelay.restart()
     active:requested || retaining
     onLoaded:retaining=true
     Component.onCompleted:setSource(Qt.resolvedUrl("DictationOsd.qml"),{dictation:Qt.binding(function(){return dictationOverlay.dictation}),anchorItem:trigger,bar:root.bar,open:Qt.binding(function(){return dictationOverlay.requested})})
@@ -529,15 +633,17 @@ BarWidget {
     open: root.pinned || root.hoverOpen || (root.showAlert && !root.stripNotification)
     dismissOnRightClick: root.showAlert && !root.pinned && !root.hoverOpen
     frameless: root.notificationToast || bareCard
-    bareCard: (root.alertKind==="t3" || root.alertKind==="herdr" || root.alertKind==="openbot" || root.alertKind==="media") && !root.pinned && !root.hoverOpen
+    bareCard: (root.alertKind==="t3" || root.alertKind==="herdr" || root.alertKind==="openbot" || root.alertKind==="external" || root.alertKind==="media") && !root.pinned && !root.hoverOpen
     onBackgroundClicked: position => {
       if (!overlayHost.active) previewContent.cancelEdits()
       panelGlow.pulse(Qt.point(position.x+(preview.layoutWidth-preview.drawnWidth)/2,position.y))
     }
+    onReplacingAnchorChanged: if (!replacingAnchor && root.hoverSuppressed && !root.isHovered) root.hoverSuppressed = false
     onVisibleChanged: if (!visible) Qt.callLater(function(){
       if(!preview.visible && !preview.open) {
         root.activeOverlay=""; root.overlayReturnFocus=null
         root.contentExpanded=false; root.selectedPage=1
+        previewContent.resetPosition()
       }
     })
     contentWidth: fittedContentWidth(overlayHost.active ? overlayHost.preferredWidth : root.adaptiveToast ? root.toastWidth
@@ -597,7 +703,7 @@ BarWidget {
       z: 10
       active: preview.containsMouse && preview.visible
       pointer: Qt.point(preview.hoverPosition.x+(preview.layoutWidth-preview.drawnWidth)/2,preview.hoverPosition.y)
-      adaptive: root.setting("radialBraille",true)
+      adaptive: Settings.get(root.settings,"radialBraille")
       artworkUrl: Preferences.get("musicVisualizationBackground")==="artwork" && root.service && root.service.player ? root.service.player.trackArtUrl : ""
       artworkStrength: previewContent.musicHovered ? 1 : 0
     }
@@ -637,6 +743,34 @@ BarWidget {
       onBackRequested: root.dismissOverlay()
       onCloseRequested: root.close(true)
     }
+    ContainerSurface {
+      id: popupOsdBanner
+      objectName: "islandPopupOsd"
+      z: 20
+      visible: root.standalone && root.osdShown > 0 && preview.replacingAnchor && preview.paintOpen
+      opacity: root.osdShown
+      anchors.horizontalCenter: parent.horizontalCenter
+      anchors.top: parent.top
+      width: Math.min(parent.width, Math.max(Style.space(220), popupOsdGauge.implicitWidth + 2 * Design.gap.medium))
+      height: Style.space(32)
+      radius: Design.controlRadius
+      color: Design.opaqueCanvas
+      borderSpec: Design.popupBorder
+      BrailleGauge {
+        id: popupOsdGauge
+        anchors.fill: parent
+        anchors.leftMargin: Design.gap.medium
+        anchors.rightMargin: Design.gap.medium
+        animateEvents: Preferences.get("panelAnimation") && root.showOsd && root.osdShown === 1
+        kind: root.indicators ? root.indicators.osdKind : "volume"
+        value: root.indicators ? root.indicators.osdValue : 0
+        muted: root.indicators ? root.indicators.osdMuted : false
+        hasProgress: !root.indicators || !("osdHasProgress" in root.indicators) || root.indicators.osdHasProgress
+        glyph: root.indicators && ("osdIcon" in root.indicators) ? root.indicators.osdIcon : ""
+        message: root.indicators && ("osdMessage" in root.indicators) ? root.indicators.osdMessage : ""
+        valueText: root.indicators && ("osdProgressText" in root.indicators) ? root.indicators.osdProgressText : ""
+      }
+    }
     PopupPages {
       visible:!root.previewActivity && !overlayHost.active
       id: previewContent
@@ -648,7 +782,7 @@ BarWidget {
       externalFeedback: panelFeedback
       selectedPage:root.selectedPage
       compactNotifications: preview.frameSuppressed && !root.pinned && !root.hoverOpen
-      radialBraille: root.setting("radialBraille",true)
+      radialBraille: Settings.get(root.settings,"radialBraille")
       anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
       height:Math.min(implicitHeight,parent.height)
       service: root.service; strings: strings; bar: root.bar
@@ -663,5 +797,20 @@ BarWidget {
       onSystemRequested:target=>root.openSystem(target)
     }
   }
+  function resyncClock() { now = new Date(); clockTick.arm() }
   IslandIpc { enabled: root.ipcEnabled; widget: root }
+  ShellIpc {
+    enabled: root.ipcEnabled
+    target: "omarchy.clock"
+    function resync(): void { root.resyncClock() }
+    function refresh(): void { root.resyncClock() }
+    function cycleFormat(): void { root.cycleClockFormat() }
+    function toggleWeekStart(): void {
+      var cur = Settings.get(root.settings, "calendarWeekStart")
+      root.updateSetting("calendarWeekStart", cur === "sunday" ? "monday" : "sunday")
+    }
+    function open(): void { root.openCalendar() }
+    function close(): void { root.close() }
+    function toggle(): void { root.toggleCalendar() }
+  }
 }

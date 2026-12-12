@@ -148,7 +148,7 @@ Item {
       anchors.bottomMargin: Style.space(67)
       color: Util.alpha(Commons.Color.background, 0.97)
       borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Math.max(1, Style.space(2)))
-      radius: Style.cornerRadius
+      radius: Math.max(0, Style.cornerRadius)
       opacity: root.opened ? 1 : 0
 
       Row {
@@ -177,12 +177,14 @@ Item {
           width: root.barWidth
           height: Math.max(Style.space(6), Style.spacing.sm)
           anchors.verticalCenter: parent.verticalCenter
+          radius: Style.cornerRadius > 0 ? Math.min(Style.cornerRadius, Style.space(8), height / 2) : 0
           color: Util.alpha(Commons.Color.popups.text, 0.45)
           Rectangle {
             // Anchored so a right-to-left layout fills from the right.
             anchors.left: parent.left
             height: parent.height
             width: parent.width * (root.hasProgress ? root.value / root.maxValue : 0)
+            radius: parent.radius
             color: Commons.Color.accent
 
             Behavior on width {

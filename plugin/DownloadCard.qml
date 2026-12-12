@@ -18,8 +18,9 @@ ContainerSurface {
   color:Design.surface
   border.width: 0
   radius:Design.cardRadius
+  signal closeRequested()
   implicitHeight:content.implicitHeight+2*Design.cardPadding
-  MouseArea {anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:root.service.openDownload(root.row)}
+  MouseArea {anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:{root.service.openDownload(root.row);root.closeRequested()}}
   ColumnLayout {
     id:content
     anchors.left:parent.left;anchors.right:parent.right;anchors.top:parent.top
@@ -64,7 +65,7 @@ ContainerSurface {
       spacing:Design.gap.small
       PlainText {text:root.strings.t(root.row.active ? "downloads.downloading" : "downloads.complete");color:Design.secondaryText;typeRole:"caption"}
       PlainText {objectName:"downloadSize";Layout.fillWidth:true;text:Downloads.sizeText(root.row.downloadedBytes,Commons.I18n.formatNumber);color:Design.accent;typeRole:"caption"}
-      ActionButton {objectName:"downloadOpenFolder";iconText:"󰉋";tooltipText:root.strings.t("downloads.openFolder");horizontalPadding:Design.gap.tight;verticalPadding:0;implicitHeight:Design.inlineControlHeight;onClicked:root.service.openDownload(root.row)}
+      ActionButton {objectName:"downloadOpenFolder";iconText:"󰉋";tooltipText:root.strings.t("downloads.openFolder");horizontalPadding:Design.gap.tight;verticalPadding:0;implicitHeight:Design.inlineControlHeight;onClicked:{root.service.openDownload(root.row);root.closeRequested()}}
       ActionButton {objectName:"downloadRemove";visible:!root.row.active && root.expanded;iconText:"󰅖";tooltipText:root.strings.t("downloads.removeFromList").arg(root.row.filename);horizontalPadding:Design.gap.tight;verticalPadding:0;implicitHeight:Design.inlineControlHeight;onClicked:root.service.remove(root.row.key)}
     }
     DownloadProgress {objectName:"downloadProgress";Layout.fillWidth:true;visible:root.row.active;active:root.active && root.row.active}

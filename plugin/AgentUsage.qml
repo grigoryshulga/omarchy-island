@@ -10,7 +10,7 @@ Column {
   required property var backend
   required property var strings
   property var feedback: null
-  property real availableHeight: 450
+  property real availableHeight: Style.space(450)
   property string range: "week"
   property string metric: "tokens"
   property string providerId: ""
@@ -36,7 +36,7 @@ Column {
     id: filters
     width: parent.width; spacing: Design.gap.tight
     RowLayout {
-      width: parent.width
+      width: parent.width; spacing: Design.gap.tight
       Repeater {
         model: ["today","week","month"]
         TabButton { required property string modelData; Layout.fillWidth:true; label:root.strings.t("limits.range."+modelData); tabActive:root.range===modelData; focusable:true; onClicked:root.range=modelData }
@@ -48,7 +48,7 @@ Column {
       }
     }
     RowLayout {
-      width:parent.width
+      width:parent.width; spacing: Design.gap.tight
       Repeater {
         model:["tokens","cost"]
         TabButton { required property string modelData; Layout.fillWidth:true; label:root.strings.t("limits.metric."+modelData); tabActive:root.metric===modelData; focusable:true; onClicked:root.metric=modelData }
@@ -78,32 +78,32 @@ Column {
   Controls.ScrollView {
     objectName:"agentUsageScroll"
     width:parent.width
-    height:Math.max(80,root.availableHeight-filters.height-root.spacing)
+    height:Math.max(Style.space(80),root.availableHeight-filters.height-root.spacing)
     clip:true;contentWidth:availableWidth
     Controls.ScrollBar.horizontal.policy:Controls.ScrollBar.AlwaysOff
     Controls.ScrollBar.vertical.policy:Controls.ScrollBar.AlwaysOff
     Column {
       width:parent.width;spacing:Design.gap.medium
       RowLayout {
-        width:parent.width
+        width:parent.width;spacing:Design.gap.small
         ColumnLayout {
-          Layout.fillWidth:true
+          Layout.fillWidth:true;spacing:Design.gap.micro
           FeedbackButton {
             objectName:"agentUsageTotal";Layout.fillWidth:true
             fontSize:Design.type.metric;leftAlign:true;horizontalPadding:0;verticalPadding:0
-            borderSpec:Border.none();color:"transparent";focusable:true
+            focusable:true
             text:root.report.available ? root.value(root.report.total[root.metric]) : "—"
             tooltipText:root.exact(root.report.total[root.metric])
           }
           PlainText {Layout.fillWidth:true;typeRole:"caption";color:Design.secondaryText;wrapMode:Text.Wrap;text:(root.selectedPeriod ? root.period(root.selectedPeriod) : root.strings.t("limits.range."+root.range))+" · "+root.strings.t("limits.requests").arg(Commons.I18n.formatNumber(root.report.total.requests))}
         }
-        FeedbackButton {visible:root.selectedPeriod!=="";iconSize:fontSize;iconText:"×";tooltipText:root.strings.t("limits.clearPeriod");compact:true;focusable:true;onClicked:root.selectedPeriod=""}
+        FeedbackButton {visible:root.selectedPeriod!=="";iconSize:fontSize;iconText:"󰅖";tooltipText:root.strings.t("limits.clearPeriod");compact:true;focusable:true;onClicked:root.selectedPeriod=""}
       }
       PlainText {visible:root.metric==="cost" && root.report.total.unpricedTokens>0;width:parent.width;wrapMode:Text.Wrap;typeRole:"caption";color:Design.warning;text:root.strings.t("limits.unpriced")}
       RowLayout {
         width:parent.width;height:Style.space(120);spacing:Design.gap.small
         ColumnLayout {
-          Layout.fillHeight:true
+          Layout.fillHeight:true;spacing:0
           PlainText {typeRole:"caption";color:Design.secondaryText;text:root.value(root.maximum)}
           Item {Layout.fillHeight:true}
           PlainText {typeRole:"caption";color:Design.secondaryText;text:root.value(root.maximum/2)}
@@ -136,7 +136,8 @@ Column {
                 objectName:"usageBucket-"+bar.modelData.key
                 anchors.fill:parent
                 horizontalPadding:0;verticalPadding:0
-                color:"transparent";borderSpec:Border.none()
+                color:hot || _showFocusRing ? Design.hover : "transparent"
+                borderSpec:_showFocusRing ? _focusBorderSpec : Border.none()
                 focusable:true;selected:root.selectedPeriod===bar.modelData.key
                 tooltipText:root.period(bar.modelData.key)+" · "+root.exact(bar.modelData.totals[root.metric])
                 onClicked:root.selectedPeriod=root.selectedPeriod===bar.modelData.key ? "" : bar.modelData.key
@@ -146,7 +147,7 @@ Column {
         }
       }
       RowLayout {
-        width:parent.width
+        width:parent.width;spacing:Design.gap.small
         PlainText {Layout.fillWidth:true;typeRole:"caption";color:Design.secondaryText;text:root.period(root.series[0].key)}
         PlainText {typeRole:"caption";color:Design.secondaryText;text:root.period(root.series[root.series.length-1].key)}
       }
@@ -155,7 +156,7 @@ Column {
         model:root.report.providers
         RowLayout {
           required property var modelData
-          width:parent.width
+          width:parent.width;spacing:Design.gap.small
           AgentProviderIcon {providerId:modelData.id}
           Rectangle {visible:!root.providerId;width:Style.space(6);height:width;color:root.tint(modelData.id);radius:Math.min(Style.cornerRadius,width/2)}
           PlainText {Layout.fillWidth:true;Layout.minimumWidth:0;typeRole:"label";text:modelData.name}
@@ -168,7 +169,7 @@ Column {
           required property var modelData
           width:parent.width;spacing:Design.gap.tight
           RowLayout {
-            width:parent.width
+            width:parent.width;spacing:Design.gap.small
             PlainText {Layout.fillWidth:true;Layout.minimumWidth:0;text:modelData.name;typeRole:"label"}
             PlainText {typeRole:"caption";text:root.value(modelData.totals[root.metric])+" · "+Commons.I18n.formatNumber(root.report.total[root.metric]>0 ? 100*modelData.totals[root.metric]/root.report.total[root.metric] : 0,1)+"%"}
           }

@@ -16,6 +16,7 @@ ColumnLayout {
   spacing:Design.gap.small
   RowLayout {
     Layout.fillWidth:true
+    spacing:Design.gap.small
     SectionHeading {Layout.fillWidth:true;title:root.strings.t("reminders.title");detail:root.reminders && root.reminders.count ? Commons.I18n.formatNumber(root.reminders.count) : ""}
     FeedbackButton {id:addButton;objectName:"reminderAdd";text:root.strings.t("reminders.add");compact:true;focusable:true;onClicked:{root.editing=!root.editing;if(root.editing) minutes.forceActiveFocus()}}
     FeedbackButton {id:clearButton;objectName:"reminderClear";visible:root.reminders && root.reminders.count>0 && !confirmation.opened;text:root.strings.t("reminders.clear");compact:true;focusable:true;enabled:!!root.reminders && !root.reminders.busy;onClicked:confirmation.ask()}
@@ -35,11 +36,13 @@ ColumnLayout {
     Layout.fillWidth:true;visible:root.editing;spacing:Design.gap.small
     RowLayout {
       Layout.fillWidth:true
+      spacing:Design.gap.small
       DesignTextField {id:minutes;objectName:"reminderMinutes";Layout.preferredWidth:Design.fieldHeight*2;placeholderText:root.strings.t("reminders.minutes");validator:IntValidator {bottom:1;top:2147483647} maximumLength:10;Accessible.name:placeholderText;onAccepted:message.forceActiveFocus()}
       DesignTextField {id:message;objectName:"reminderMessage";Layout.fillWidth:true;Layout.minimumWidth:0;placeholderText:root.strings.t("reminders.message");maximumLength:4096;Accessible.name:placeholderText;onAccepted:if(save.enabled) save.clicked()}
     }
     RowLayout {
       Layout.fillWidth:true
+      spacing:Design.gap.small
       PlainText {Layout.fillWidth:true;typeRole:"caption";color:Design.secondaryText;text:root.strings.t("reminders.relative");wrapMode:Text.Wrap}
       FeedbackButton {id:save;objectName:"reminderSave";text:root.strings.t("reminders.save");variant:"primary";focusable:true;enabled:!!root.reminders && !root.reminders.busy && Security.reminderArgs(minutes.text,message.text).length>0;onClicked:root.reminders.create(minutes.text,message.text)}
     }

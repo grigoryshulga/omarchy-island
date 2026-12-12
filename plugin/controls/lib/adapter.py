@@ -311,6 +311,15 @@ def signal_for_handler(name: str) -> str:
     return name
 
 
+def member_satisfied(name: str, members: frozenset[str]) -> bool:
+    if signal_for_handler(name) in members:
+        return True
+    if len(name) > 9 and name.startswith("on") and name[2].isupper() and name.endswith("Changed"):
+        prop = name[2].lower() + name[3:-7]
+        return prop in members or prop in SHIM_ASSIGNMENT_BUILTINS
+    return False
+
+
 def verify_shim_contract(
     node: ObjectNode, token_list: list[Token], shim: str, adapter_dir: Path
 ) -> None:
@@ -326,7 +335,7 @@ def verify_shim_contract(
         return
     missing = sorted(
         name for name in assigned_members(token_list, node)
-        if signal_for_handler(name) not in members
+        if not member_satisfied(name, members)
     )
     if missing:
         raise AdaptationError(
@@ -421,6 +430,7 @@ def slider_accessibility(source, token_list, node, root, root_id):
         ("omarchy.audio", root_id + ".inputVolume"): ("microphoneHeader.text", "microphonePercent.text"),
         ("omarchy.audio", "streamRow.streamVolume"): (root_id + ".streamLabel(streamRow.node)", "streamPct.text"),
         ("omarchy.monitor", root_id + ".brightnessPercent"): ("brightnessHeader.text", "brightnessPercent.text"),
+        ("omarchy.monitor", f"Math.max(1, {root_id}.currentBrightness)"): ("brightnessHeader.text", "brightnessPercent.text"),
         ("omarchy.monitor", root_id + ".currentTextIndex()"): ("textSizeHeader.text", "textSizePx.text"),
     }
     pair = labels.get((panel, value))
@@ -497,35 +507,83 @@ def island_replacements(
     return replacements
 
 
-def transform_standard_panel(
+def direct_function(token_list: list[Token], node: ObjectNode, name: str) -> Token | None:
+    """Find a direct `function name(...)` declaration inside an object."""
+    depth = 0
+    parentheses = 0
+    for index, token in enumerate(token_list):
+        if token.start <= node.open_token.start or token.end >= node.close_token.end:
+            continue
+        if token.value == "{":
+            depth += 1
+        elif token.value == "}":
+            depth -= 1
+        elif token.value == "(":
+            parentheses += 1
+        elif token.value == ")":
+            parentheses -= 1
+        elif (depth == 0 and parentheses == 0 and token.value == "function"
+              and index + 2 < len(token_list)
+              and token_list[index + 1].value == name
+              and token_list[index + 2].value == "("):
+            return token_list[index + 1]
+    return None
+
+
+def disable_manage_ipc(token_list: list[Token], root: ObjectNode, declare: bool = False) -> list[tuple[int, int, str]]:
+    manage_ipc = direct_property(token_list, root, "manageIpc")
+    if manage_ipc is None:
+        decl = "\n  property bool manageIpc: false" if declare else "\n  manageIpc: false"
+        return [(root.open_token.end, root.open_token.end, decl)]
+    _, colon = manage_ipc
+    value_index = token_list.index(colon) + 1
+    if value_index >= len(token_list) or token_list[value_index].value not in ("true", "false"):
+        raise AdaptationError("manageIpc must be a literal boolean")
+    value = token_list[value_index]
+    return [(value.start, value.end, "false")]
+
+
+def rewrite_style_fonts(token_list: list[Token], aliases: dict[str, str]) -> list[tuple[int, int, str]]:
+    # Only rewrite syntax tokens; strings, comments and JS payloads stay literal.
+    roles = {"caption": "caption", "bodySmall": "caption", "body": "body",
+             "subtitle": "label", "title": "title", "heading": "section",
+             "display": "page", "displayLarge": "metric"}
+    replacements: list[tuple[int, int, str]] = []
+    for i in range(len(token_list) - 4):
+        seq = token_list[i:i + 5]
+        if [t.value for t in seq[:4]] == ["Style", ".", "font", "."] and seq[4].value in roles:
+            start = seq[0].start
+            if i >= 2 and token_list[i - 1].value == ".":
+                qualifier = token_list[i - 2]
+                if aliases.get(qualifier.value) != "qs.Commons" or (i >= 3 and token_list[i - 3].value == "."):
+                    continue
+                start = qualifier.start
+            replacements.append((start, seq[4].end, "IslandKit.Design.type." + roles[seq[4].value]))
+    return replacements
+
+
+def transform_host_panel(
     source: str,
     token_list: list[Token],
     nodes: list[ObjectNode],
     root: ObjectNode,
+    host: ObjectNode,
+    root_id: str,
     aliases: dict[str, str],
     adapter_dir: Path | None = None,
+    width_hint_prop: str = "contentWidth",
+    height_hint_prop: str = "contentHeight",
+    declare_manage_ipc: bool = False,
+    extra_replacements: list[tuple[int, int, str]] | None = None,
 ) -> str:
-    """Adapt one constrained standard KeyboardPanel without rewriting its lifecycle."""
-    root_id = direct_id(token_list, root)
-
-    for unsupported in ("PanelWindow", "PopupWindow", "FloatingWindow"):
-        if any(node.type_name == unsupported and contains(root, node) for node in nodes):
-            raise AdaptationError(f"unsupported mapped surface: {unsupported}")
-
-    hosts = [node for node in nodes if node.type_name == "KeyboardPanel"
-             and node.from_module("qs.Ui", aliases) and contains(root, node)]
-    if len(hosts) != 1:
-        raise AdaptationError("expected exactly one standard KeyboardPanel")
-    host = hosts[0]
     verify_shim_contract(
         host, token_list, "IslandHost.qml",
         Path(adapter_dir) if adapter_dir is not None else DEFAULT_ADAPTER_DIR,
     )
-
     if direct_property(token_list, root, "islandHost"):
         raise AdaptationError("root Panel already declares islandHost")
     if direct_property(token_list, host, "islandHost") or direct_property(token_list, host, "page"):
-        raise AdaptationError("KeyboardPanel uses reserved Island host properties")
+        raise AdaptationError(f"{host.type_name} uses reserved Island host properties")
 
     replacements: list[tuple[int, int, str]] = [
         (
@@ -543,42 +601,85 @@ def transform_standard_panel(
             host.open_token.end,
             host.open_token.end,
             f"\n    anchors.fill: parent\n    islandHost: {root_id}.islandHost\n    page: {root_id}"
-            f"\n    islandContentWidthHint: {str(direct_property(token_list, host, 'contentWidth') is not None).lower()}"
-            f"\n    islandContentHeightHint: {str(direct_property(token_list, host, 'contentHeight') is not None).lower()}"
+            f"\n    islandContentWidthHint: {str(direct_property(token_list, host, width_hint_prop) is not None).lower()}"
+            f"\n    islandContentHeightHint: {str(direct_property(token_list, host, height_hint_prop) is not None).lower()}"
             f"\n    onFocusTargetChanged: {root_id}.islandFocusTarget = focusTarget"
             f"\n    Component.onCompleted: {root_id}.islandFocusTarget = focusTarget",
         ),
     ]
-
-    manage_ipc = direct_property(token_list, root, "manageIpc")
-    if manage_ipc is None:
-        replacements.append((root.open_token.end, root.open_token.end, "\n  manageIpc: false"))
-    else:
-        _, colon = manage_ipc
-        value_index = token_list.index(colon) + 1
-        if value_index >= len(token_list) or token_list[value_index].value not in ("true", "false"):
-            raise AdaptationError("manageIpc must be a literal boolean")
-        value = token_list[value_index]
-        replacements.append((value.start, value.end, "false"))
-
+    replacements.extend(disable_manage_ipc(token_list, root, declare=declare_manage_ipc))
+    if extra_replacements:
+        replacements.extend(extra_replacements)
     replacements.extend(island_replacements(source, token_list, nodes, root, root_id, aliases, adapter_dir))
-
-    # Only rewrite syntax tokens; strings, comments and JS payloads stay literal.
-    roles = {"caption": "caption", "bodySmall": "caption", "body": "body",
-             "subtitle": "label", "title": "title", "heading": "section",
-             "display": "page", "displayLarge": "metric"}
-    for i in range(len(token_list)-4):
-        seq = token_list[i:i+5]
-        if [t.value for t in seq[:4]] == ["Style", ".", "font", "."] and seq[4].value in roles:
-            start = seq[0].start
-            if i >= 2 and token_list[i-1].value == ".":
-                qualifier = token_list[i-2]
-                if aliases.get(qualifier.value) != "qs.Commons" or (i >= 3 and token_list[i-3].value == "."):
-                    continue
-                start = qualifier.start
-            replacements.append((start, seq[4].end, "IslandKit.Design.type."+roles[seq[4].value]))
+    replacements.extend(rewrite_style_fonts(token_list, aliases))
     kit = (Path(adapter_dir) if adapter_dir is not None else DEFAULT_ADAPTER_DIR).parent.resolve().as_uri()
     return "import " + json.dumps(kit) + " as IslandKit\n" + replace_ranges(source, replacements)
+
+
+def transform_standard_panel(
+    source: str,
+    token_list: list[Token],
+    nodes: list[ObjectNode],
+    root: ObjectNode,
+    aliases: dict[str, str],
+    adapter_dir: Path | None = None,
+) -> str:
+    """Adapt one constrained standard KeyboardPanel without rewriting its lifecycle."""
+    root_id = direct_id(token_list, root)
+
+    for unsupported in ("PanelWindow", "PopupWindow", "FloatingWindow", "PopupCard"):
+        if any(node.type_name == unsupported and contains(root, node) for node in nodes):
+            raise AdaptationError(f"unsupported mapped surface: {unsupported}")
+
+    hosts = [node for node in nodes if node.type_name == "KeyboardPanel"
+             and node.from_module("qs.Ui", aliases) and contains(root, node)]
+    if len(hosts) != 1:
+        raise AdaptationError("expected exactly one standard KeyboardPanel")
+    return transform_host_panel(
+        source, token_list, nodes, root, hosts[0], root_id, aliases, adapter_dir,
+    )
+
+
+def transform_bar_widget_panel(
+    source: str,
+    token_list: list[Token],
+    nodes: list[ObjectNode],
+    root: ObjectNode,
+    aliases: dict[str, str],
+    adapter_dir: Path | None = None,
+) -> str:
+    """Adapt a BarWidget + PopupCard panel (such as omarchy.camera) for Island."""
+    root_id = direct_id(token_list, root)
+
+    for unsupported in ("PanelWindow", "PopupWindow", "FloatingWindow", "KeyboardPanel"):
+        if any(node.type_name == unsupported and contains(root, node) for node in nodes):
+            raise AdaptationError(f"unsupported mapped surface: {unsupported}")
+
+    hosts = [node for node in nodes if node.type_name == "PopupCard"
+             and node.from_module("qs.Ui", aliases) and contains(root, node)]
+    if len(hosts) != 1:
+        raise AdaptationError("expected exactly one PopupCard")
+    host = hosts[0]
+
+    if not direct_property(token_list, root, "opened"):
+        raise AdaptationError("BarWidget panel must declare an opened property")
+    open_fn = direct_function(token_list, root, "open")
+    if open_fn is None or direct_function(token_list, root, "close") is None:
+        raise AdaptationError("BarWidget panel must declare open() and close() methods")
+
+    extra: list[tuple[int, int, str]] = [
+        (open_fn.start, open_fn.end, "_islandOriginalOpen"),
+        (root.open_token.end, root.open_token.end, "\n  function open() { _islandOriginalOpen(); opened = true }"),
+    ]
+    visible_binding = binding_line(source, direct_property(token_list, root, "visible"))
+    if visible_binding is not None:
+        start, end, indent = visible_binding
+        extra.append((start, end, f"{indent}visible: true\n"))
+
+    return transform_host_panel(
+        source, token_list, nodes, root, host, root_id, aliases, adapter_dir,
+        declare_manage_ipc=True, extra_replacements=extra,
+    )
 
 
 def adapt_qml(source: str, adapter_dir: Path | None = None) -> tuple[str, str]:
@@ -591,6 +692,8 @@ def adapt_qml(source: str, adapter_dir: Path | None = None) -> tuple[str, str]:
     aliases = import_aliases(source, token_list, root)
     if root.type_name == "Panel" and root.from_module("qs.Ui", aliases):
         return transform_standard_panel(source, token_list, nodes, root, aliases, adapter_dir), PADDED_LAYOUT
+    if root.type_name == "BarWidget" and root.from_module("qs.Ui", aliases):
+        return transform_bar_widget_panel(source, token_list, nodes, root, aliases, adapter_dir), PADDED_LAYOUT
     raise AdaptationError("the root object must be a standard Panel")
 
 

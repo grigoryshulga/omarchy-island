@@ -55,6 +55,13 @@ Item {
     closeRequested()
     IslandSettingsWindow.present(root,groupId)
   }
+  function openControlsEditor() {
+    openDetails("controls")
+    Qt.callLater(function() {
+      if (root.detailPage === "controls" && root.detailItem && !root.detailItem.editing && typeof root.detailItem.configure === "function")
+        root.detailItem.configure()
+    })
+  }
   readonly property var overviewLayout:Overview.layout(moduleDefinitions,Preferences.get("overviewLayout"))
   function syncSections() {Model.syncKeys(sectionOrder,overviewLayout.map(function(row){return row.id}))}
   onOverviewLayoutChanged:syncSections()
@@ -117,6 +124,7 @@ Item {
   }
   function restoreSummary() {
     Qt.callLater(function(){
+      if(root.detailOpen || root.configuring) return
       overviewScroll.contentItem.contentY=summaryScrollY
       if(returnFocus && returnFocus.visible) detailNavigation.focusItem(returnFocus)
     })
@@ -156,7 +164,7 @@ Item {
     for(var i=0;i<moduleSections.count;i++) {var slot=moduleSections.itemAt(i);if(slot && slot.visible && slot.item && slot.item.toastIcon) return slot.item.toastIcon}
     return null
   }
-  readonly property var toastIcon:alertKind==="t3" ? t3Toast.statusIcon : alertKind==="herdr" ? herdrToast.statusIcon : alertKind==="openbot" ? openbotToast.statusIcon : notificationIcon
+  readonly property var toastIcon:alertKind==="t3" ? t3Toast.statusIcon : alertKind==="herdr" ? herdrToast.statusIcon : alertKind==="openbot" ? openbotToast.statusIcon : alertKind==="external" ? externalToast.statusIcon : notificationIcon
   implicitHeight: {
     if (!expanded) return body.implicitHeight
     if (configuring) return pageHeight
@@ -179,6 +187,7 @@ Item {
     id: detailHeader
     visible:root.detailPage!=="" && !(root.detailPage==="controls" && root.detailItem && root.detailItem.inPanel)
     width: parent.width
+    spacing: Design.gap.small
     NavigationBackButton {
       objectName:"overviewBack"
       strings:root.strings
@@ -190,7 +199,8 @@ Item {
       objectName: "limitsSettings"
       visible: root.detailPage === "agentLimits"
       iconText: "󰒓"; tooltipText: root.strings.t("settings.title")
-      compact: true; focusable: true; feedback: root.externalFeedback
+      compact: true; horizontalPadding: 0; implicitWidth: Design.compactControlHeight
+      focusable: true; feedback: root.externalFeedback
       onClicked: root.openSettings("limits")
     }
     FeedbackButton {
@@ -202,8 +212,8 @@ Item {
       compact: true; focusable: true; feedback: root.externalFeedback
       onClicked: root.detailItem.configure()
     }
-    FeedbackButton {objectName:"controlCustomize";visible:root.detailPage==="controls";iconText:"󰒓";tooltipText:root.strings.t("controls.customize");selected:root.detailItem && root.detailItem.editing || false;focusable:true;compact:true;feedback:root.externalFeedback;onClicked:if(root.detailItem) root.detailItem.configure()}
-    FeedbackButton {objectName:"controlAddMenu";visible:root.detailPage==="controls" && root.detailItem && root.detailItem.editing || false;iconText:"+";tooltipText:root.strings.t("controls.plugins");selected:root.detailItem && root.detailItem.adding || false;focusable:true;compact:true;feedback:root.externalFeedback;onClicked:if(root.detailItem) root.detailItem.showAdd()}
+    FeedbackButton {objectName:"controlCustomize";visible:root.detailPage==="controls";iconText:"󰒓";tooltipText:root.strings.t("controls.customize");selected:root.detailItem && root.detailItem.editing || false;focusable:true;compact:true;horizontalPadding:0;implicitWidth:Design.compactControlHeight;feedback:root.externalFeedback;onClicked:if(root.detailItem) root.detailItem.configure()}
+    FeedbackButton {objectName:"controlAddMenu";visible:root.detailPage==="controls" && root.detailItem && root.detailItem.editing || false;iconText:"+";tooltipText:root.strings.t("controls.plugins");selected:root.detailItem && root.detailItem.adding || false;focusable:true;compact:true;horizontalPadding:0;implicitWidth:Design.compactControlHeight;feedback:root.externalFeedback;onClicked:if(root.detailItem) root.detailItem.showAdd()}
   }
   Controls.ScrollView {
     id:overviewScroll
@@ -245,10 +255,11 @@ Item {
     HeaderButton {
       id:dateButton;objectName:"calendarOpen"
       Layout.fillWidth:true;Layout.minimumWidth:0;Layout.maximumWidth:implicitWidth
+      compact:true
       text:root.currentDate.toLocaleDateString(Qt.locale(Commons.I18n.formatLocale),"ddd, d MMMM")
       leftAlign:true
       focusable:root.expanded && Settings.get(root.settings,"calendarEnabled")
-      enabled:focusable;opacity:1
+      enabled:Settings.get(root.settings,"calendarEnabled");opacity:1
       tooltipText:root.strings.t("calendar.open")
       feedback:root.externalFeedback
       onClicked:root.calendarRequested()
@@ -258,18 +269,18 @@ Item {
       id:weatherButton;objectName:"weatherOpen"
       visible:Settings.get(root.settings,"weatherEnabled") && !!root.summaryWeather && root.summaryWeather.allowed
       weather:root.summaryWeather;strings:root.strings;feedback:root.externalFeedback
-      enabled:root.expanded;focusable:enabled;opacity:1
+      enabled:true;focusable:root.expanded;opacity:1
       onClicked:root.weatherRequested()
     }
     FeedbackButton {
       id:systemButton;objectName:"overviewSystem"
-      visible:root.expanded;iconText:"󰐥";compact:true;focusable:true
+      visible:root.expanded;iconText:"󰐥";compact:true;horizontalPadding:0;implicitWidth:Design.compactControlHeight;focusable:true
       tooltipText:root.strings.t("system.title");feedback:root.externalFeedback
       onClicked:root.systemRequested(systemButton)
     }
     FeedbackButton {
       id:customizeButton;objectName:"overviewCustomize"
-      visible:root.expanded || root.hovering;iconText:"󰒓";compact:true;focusable:root.expanded
+      visible:root.expanded || root.hovering;iconText:"󰒓";compact:true;horizontalPadding:0;implicitWidth:Design.compactControlHeight;focusable:root.expanded
       tooltipText:root.strings.t("overview.settings");feedback:root.externalFeedback
       onClicked:root.openSettings()
     }
@@ -302,7 +313,8 @@ Item {
     function back() {return false}
     function restoreFocus() {
       const index=rows.findIndex(row=>row.id===root.returnActivityId)
-      if (index>=0 && activityRows.itemAt(index)) detailNavigation.focusItem(activityRows.itemAt(index))
+      const wrapper=index>=0 ? activityRows.itemAt(index) : null
+      if (wrapper) detailNavigation.first(wrapper)
       else detailNavigation.first(rows.length ? activityList : detailHeader)
     }
     onRowsChanged:sync()
@@ -317,20 +329,40 @@ Item {
     Repeater {
       id:activityRows
       model:activityKeys
-      Sdk.ListRow {
+      Item {
         required property string entryKey
         readonly property var activity:activityList.rows.find(row=>row.id===entryKey)
         readonly property var copy:NowPresentation.describe(activity,root.strings,Commons.I18n.formatNumber)
-        objectName:"islandActivity-"+entryKey
+        readonly property bool isExternal:!!activity && activity.kind==="external"
         width:activityList.width
-        title:activity && activity.kind==="downloads" ? activity.row.filename : copy.title
-        description:activity && activity.kind==="downloads" ? copy.label : copy.detail
-        iconText:NowActivity.glyph(activity)
-        interactive:!!activity
-        feedback:root.externalFeedback
-        onClicked:if(activity) {
-          root.returnActivityId=activity.id
-          root.openDetails(activity.kind,NowActivity.target(activity))
+        height:isExternal ? externalActivityRow.implicitHeight : standardActivityRow.implicitHeight
+        Sdk.ListRow {
+          id:standardActivityRow
+          visible:!parent.isExternal
+          objectName:"islandActivity-"+parent.entryKey
+          width:parent.width
+          title:parent.activity && parent.activity.kind==="downloads" ? parent.activity.row.filename : parent.copy.title
+          description:parent.activity && parent.activity.kind==="downloads" ? parent.copy.label : parent.copy.detail
+          iconText:NowActivity.glyph(parent.activity)
+          interactive:!!parent.activity
+          feedback:root.externalFeedback
+          onClicked:if(parent.activity) {
+            root.returnActivityId=parent.activity.id
+            root.openDetails(parent.activity.kind,NowActivity.target(parent.activity))
+          }
+        }
+        ExternalActivityCard {
+          id:externalActivityRow
+          visible:parent.isExternal
+          objectName:"islandExternalActivity-"+parent.entryKey
+          width:parent.width
+          row:parent.isExternal ? parent.activity.row : ({id:"",title:"",subtitle:"",source:"",icon:"",progress:null,state:"running",actionLabel:"",url:"",appId:""})
+          strings:root.strings
+          active:visible && root.visible
+          feedback:root.externalFeedback
+          onDismissRequested:id=>{if(root.service && root.service.external) root.service.external.dismiss(id)}
+          onActivateRequested:row=>{if(root.service && root.service.external) root.service.external.activate(row)}
+          onCloseRequested:root.closeRequested()
         }
       }
     }
@@ -351,7 +383,7 @@ Item {
     id:herdrToast
     active:visible && root.visible
     feedback:root.externalFeedback
-    onExpandRequested:root.expandRequested()
+    onExpandRequested:root.openDetails("herdr")
     objectName:"herdrActivityToast"
     Layout.fillWidth:true
     visible:root.alertKind==="herdr" && !root.expanded && !root.hovering && !!root.service && !!root.service.latestHerdr
@@ -371,6 +403,20 @@ Item {
     row:root.service && root.service.latestOpenBot ? root.service.latestOpenBot : ({id:"",title:"",subtitle:"",status:"idle",unread:0})
     state:root.service ? root.service.openbot : null
     strings:root.strings
+  }
+  ExternalActivityCard {
+    id:externalToast
+    objectName:"externalActivityToast"
+    Layout.fillWidth:true
+    visible:root.alertKind==="external" && !root.expanded && !root.hovering && !!root.service && !!root.service.latestExternal
+    compactToast:true
+    row:root.service && root.service.latestExternal ? root.service.latestExternal : ({id:"",title:"",subtitle:"",source:"",icon:"",progress:null,state:"running",actionLabel:"",url:"",appId:""})
+    strings:root.strings
+    active:visible && root.visible
+    feedback:root.externalFeedback
+    onDismissRequested:id=>{if(root.service && root.service.external) root.service.external.dismiss(id);root.closeRequested()}
+    onActivateRequested:row=>{if(root.service && root.service.external) root.service.external.activate(row)}
+    onCloseRequested:root.closeRequested()
   }
   Repeater {
     id:moduleSections

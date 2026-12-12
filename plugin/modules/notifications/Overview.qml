@@ -13,9 +13,11 @@ Island.ModuleView {
     expanded:root.presentation.expanded;hovering:root.presentation.hovering
     overviewSize:root.presentation.size || "standard"
     detailOpen:root.presentation.detail;alertKind:root.presentation.alertKind
+    activityTarget:root.presentation.activityTarget
     radialBraille:root.presentation.radialBraille;externalFeedback:root.presentation.feedback
     pageHeight:root.presentation.pageHeight
     onExpandRequested:root.expandRequested()
     onDetailsRequested:root.detailsRequested()
+    onCloseRequested:root.closeRequested()
   }
 }

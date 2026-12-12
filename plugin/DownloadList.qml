@@ -8,6 +8,7 @@ Column {
   required property var strings
   property bool expanded:false
   property bool active:true
+  signal closeRequested()
   readonly property var firstIcon:cards.count>0 && cards.itemAt(0) ? cards.itemAt(0).fileIcon : null
   spacing:Design.gap.small
   // Keep delegates and pointer focus stable as byte counts change.
@@ -35,6 +36,7 @@ Column {
       row:model
       active:root.active
       service:root.service;strings:root.strings;expanded:root.expanded
+      onCloseRequested:root.closeRequested()
     }
   }
 }

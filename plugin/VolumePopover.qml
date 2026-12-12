@@ -60,11 +60,11 @@ Item {
   PopupReveal {
     id: reveal
     open: root.opened
-    targetWidth: Math.min(Style.space(225),Math.max(Style.space(120),root.availableWidth-root.width-Style.space(8)))
+    targetWidth: Math.min(Style.space(225),Math.max(Style.space(120),root.availableWidth-root.width-Design.gap.small))
     targetHeight: root.height
     seedWidth: Style.space(30)
     seedHeight: Style.space(20)
-    fallDistance: Style.space(8)
+    fallDistance: Design.gap.small
   }
   ContainerSurface {
     id: flyout
@@ -72,20 +72,20 @@ Item {
     readonly property real shown: reveal.shown
     width: reveal.drawnWidth
     height: reveal.drawnHeight
-    x: -reveal.targetWidth/2-width/2-Style.space(6)
+    x: -reveal.targetWidth/2-width/2-Design.gap.small
     y: reveal.offsetY
     color: Design.canvas
-    radius: Math.min(Style.cornerRadius,Style.space(6),height/2)
+    radius: Math.min(Design.controlRadius,height/2)
     borderSpec: Design.popupBorder
     opacity: shown
     visible: root.opened || shown > 0
     clip: true
     HoverHandler { id: flyoutHover }
     RowLayout {
-      x: (flyout.width-reveal.targetWidth)/2+Style.space(5)
-      y: Style.space(5)
-      width: reveal.targetWidth-Style.space(10)
-      height: reveal.targetHeight-Style.space(10)
+      x: (flyout.width-reveal.targetWidth)/2+Design.gap.tight
+      y: Design.gap.tight
+      width: reveal.targetWidth-2*Design.gap.tight
+      height: reveal.targetHeight-2*Design.gap.tight
       opacity: reveal.contentShown
       spacing:Design.gap.small
       IslandSlider {

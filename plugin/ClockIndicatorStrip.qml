@@ -68,7 +68,7 @@ GridLayout {
   function focusElement(id) {for(var i=0;i<cells.count;i++) if(cells.itemAt(i).modelData.id===id) cells.itemAt(i).button.forceActiveFocus()}
   columns:vertical ? 1 : -1
   rows:vertical ? -1 : 1
-  columnSpacing:Style.space(5);rowSpacing:Style.space(5)
+  columnSpacing:Design.gap.tight;rowSpacing:Design.gap.tight
   Repeater {
     id:cells
     model:root.elements
@@ -131,7 +131,7 @@ GridLayout {
         }
         enabled:!root.editing
         visible:cell.live && (!root.editing || (implicitWidth<=cell.width && implicitHeight<=cell.height))
-        sourceComponent:cell.modelData.kind!=="indicator" ? null : cell.entry && cell.entry.moduleId ? moduleView : ({now:nowView,recording:recordingView,remote:remoteView,reminders:remindersView,update:updateView,microphone:microphoneView,dnd:dndView,nightLight:nightLightView,stayAwake:stayAwakeView})[cell.modelData.id] || null
+        sourceComponent:cell.modelData.kind!=="indicator" ? null : cell.entry && cell.entry.moduleId ? moduleView : ({now:nowView,recording:recordingView,remote:remoteView,reminders:remindersView,update:updateView,microphone:microphoneView,dnd:dndView,nightLight:nightLightView,stayAwake:stayAwakeView,passwordlessSudo:passwordlessSudoView,passwordlessLogin:passwordlessLoginView,keyboardLayout:keyboardLayoutView})[cell.modelData.id] || null
       }
       IndicatorButton {
         objectName:"indicatorAction-"+cell.modelData.id
@@ -142,7 +142,17 @@ GridLayout {
         focusable:true
         bar:root.bar;suppressBarTooltip:root.popupOpen
         horizontalPadding:0;verticalPadding:0
-        tooltipText:visible ? root.strings.t("indicator.action."+cell.modelData.id) : ""
+        tooltipText: {
+          if (!visible) return ""
+          var base = root.strings.t("indicator.action."+cell.modelData.id)
+          if (cell.modelData.id === "remote" && root.indicators && root.indicators.remotePeers && root.indicators.remotePeers.length)
+            return base + " · " + root.indicators.remotePeers.join(", ")
+          if (cell.modelData.id === "stayAwake" && root.indicators && root.indicators.appInhibitors && root.indicators.appInhibitors.length)
+            return base + " · " + root.indicators.appInhibitors.join(", ")
+          if (cell.modelData.id === "keyboardLayout" && root.indicators && root.indicators.layouts && root.indicators.layouts.currentLanguage)
+            return root.indicators.layouts.currentLanguage + " · " + base
+          return base
+        }
         onClicked:root.activate(cell.modelData.id)
         onRightClicked:root.quickAction(cell.modelData.id)
       }
@@ -281,10 +291,10 @@ GridLayout {
         readonly property var reminders:root.service && ("reminders" in root.service) ? root.service.reminders : null
         property bool available:Settings.get(root.settings,"calendarEnabled") && !!reminders && reminders.count>0
         text:reminders ? "󰢌"+(root.vertical ? "\n" : " ")+Commons.I18n.formatNumber(reminders.count) : ""
-        foreground:root.foreground;variant:"soft";fontSize:Design.type.bar
+        foreground:root.foreground;variant:"quiet";fontSize:Design.type.bar
         width:root.vertical ? Math.min(implicitWidth,root.barSize-Style.space(4)) : implicitWidth
         implicitHeight:root.vertical ? fontSize*2.7 : root.barHeight
-        horizontalPadding:root.vertical ? 0 : Design.gap.small;verticalPadding:0
+        horizontalPadding:root.vertical ? 0 : Design.gap.tight;verticalPadding:0
         tooltipText:reminders && reminders.count ? reminders.rows[0].label+" · "+new Date(reminders.rows[0].at*1000).toLocaleString(Qt.locale(Commons.I18n.formatLocale),"d MMM HH:mm") : ""
         onClicked:root.calendarRequested()
       }}
@@ -293,7 +303,7 @@ GridLayout {
         objectName:"islandUpdateIndicator";
         implicitHeight:root.vertical ? Style.space(18) : root.barHeight
         property bool available:root.preference("indicatorUpdate") && !!root.indicators && !!root.indicators.updateAvailable
-        tint:Commons.Color.foreground
+        tint:root.foreground
         glyph:""
         bidirectional:true
         waveWidth:root.vertical ? 0 : root.waveSpan
@@ -303,11 +313,28 @@ GridLayout {
     Component {id:dndView; IndicatorGlyph {objectName:"islandDndIndicator"; available:root.preference("indicatorDnd") && root.service !== null && root.service.doNotDisturb;text:"󰂛"}}
     Component {id:nightLightView; IndicatorGlyph {objectName:"islandNightLightIndicator"; available:root.preference("indicatorNightLight") && root.indicators && root.indicators.nightLight;text:"󰔎"}}
     Component {id:stayAwakeView; IndicatorGlyph {objectName:"islandStayAwakeIndicator"; available:root.preference("indicatorStayAwake") && root.indicators && root.indicators.stayAwake;text:""}}
+    Component {id:passwordlessSudoView; IndicatorGlyph {objectName:"islandPasswordlessSudoIndicator"; available:!!root.indicators && !!root.indicators.passwordlessSudo;text:"󰟵";color:Design.barDanger}}
+    Component {id:passwordlessLoginView; IndicatorGlyph {objectName:"islandPasswordlessLoginIndicator"; available:!!root.indicators && !!root.indicators.passwordlessLogin;text:"";color:Design.barDanger}}
+    Component {id:keyboardLayoutView; Item {
+        objectName:"islandKeyboardLayoutIndicator"
+        property bool available:!!root.indicators && !!root.indicators.layouts && root.indicators.layouts.currentLanguage !== ""
+        implicitWidth:layoutLabel.implicitWidth
+        implicitHeight:root.vertical ? Style.space(18) : root.barHeight
+        PlainText {
+          id:layoutLabel
+          anchors.centerIn:parent
+          text:parent.available ? root.indicators.layouts.currentLanguage.slice(0, 3).toUpperCase() : ""
+          typeRole:"bar"
+          color:root.foreground
+          font.family:(root.bar && root.bar.fontFamily) || Style.font.family
+          verticalAlignment:Text.AlignVCenter
+        }
+      }}
     }
   }
   component IndicatorGlyph: OpticalGlyph {
     property bool available:false
-    fontFamily:root.bar ? root.bar.fontFamily : Style.font.family
+    fontFamily:(root.bar && root.bar.fontFamily) || Style.font.family
     fontSize:Style.font.icon
     paintedSize:Math.round(Style.font.icon*0.85)
     color:root.foreground

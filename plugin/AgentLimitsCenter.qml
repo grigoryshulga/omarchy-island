@@ -20,7 +20,7 @@ Column {
     if (editing) { editing = false; return true }
     return false
   }
-  property real availableHeight: 500
+  property real availableHeight: Style.space(500)
   signal settingRequested(string key,var value)
   spacing:Design.gap.small
   onVisibleChanged: { if (!visible) editing = false }
@@ -58,7 +58,7 @@ Column {
     AgentUsage {
       visible: root.tab === "usage"
       width: parent.width
-      availableHeight: Math.max(180, root.availableHeight - navigation.height - root.spacing - (status.visible ? status.height + root.spacing : 0))
+      availableHeight: Math.max(Style.space(180), root.availableHeight - navigation.height - root.spacing - (status.visible ? status.height + root.spacing : 0))
       backend: root.backend; strings: root.strings; feedback: root.feedback
     }
   }

@@ -92,7 +92,7 @@ ColumnLayout {
         background: BorderSurface {
           color: Commons.Color.tooltip.background
           borderSpec: Border.surfaceSpec("tooltip", "border", Commons.Color.tooltip.border, Math.max(1, Style.normalBorderWidth))
-          radius: 0
+          radius: Style.cornerRadius
         }
         contentItem: PlainText { text: resetCaption.exactReset; color: Commons.Color.tooltip.text; typeRole: "caption" }
       }

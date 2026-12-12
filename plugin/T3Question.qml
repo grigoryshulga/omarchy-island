@@ -70,6 +70,7 @@ ColumnLayout {
     FeedbackButton {
       objectName:root.showSubmit ? "t3Submit" : ""
       visible:root.showSubmit
+      implicitHeight:custom.implicitHeight
       text:root.strings.t(root.submitting ? "t3.response.sending" : "t3.send")
       fontSize:Design.type.label;verticalPadding:Design.gap.small
       focusable:true;variant:"primary";feedback:root.feedback

@@ -87,7 +87,7 @@ Item {
     Repeater {
       id:lanes
       model:["left","right"]
-      Rectangle {
+      ContainerSurface {
         id:lane
         required property string modelData
         readonly property string side:modelData
@@ -101,7 +101,7 @@ Item {
         Layout.preferredWidth:board.stacked ? board.width : (board.width-columns.columnSpacing)/2;Layout.minimumWidth:0;Layout.fillHeight:true
         implicitHeight:list.y+Math.max(Style.space(44),list.implicitHeight,emptyHint.visible ? emptyHint.implicitHeight : 0)+Design.gap.small
         color:Design.surface;radius:Design.cardRadius
-        border.width:board.targetSide===side ? Style.space(1) : 0;border.color:Design.accent
+        border.width:board.targetSide===side ? Math.max(1,Style.space(1)) : 0;border.color:Design.accent
         PlainText {
           id:heading;x:Design.gap.small;y:x;width:parent.width-2*x
           typeRole:"title";wrapMode:Text.Wrap

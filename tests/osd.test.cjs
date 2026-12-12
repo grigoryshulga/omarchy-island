@@ -12,6 +12,8 @@ assert.equal(read({icon:'volume',value:-5}).value,0);
 assert.equal(read({icon:'keyboard',value:50,duration:0}).duration,0);
 assert.equal(read({icon:'keyboard',value:'0',duration:''}).duration,1200);
 assert.equal(read({icon:'󰇚',value:30,duration:8000}).duration,8000);
+assert.equal(read({icon:'󰇚',value:30,duration:8000}).kind,'download');
+assert.equal(read({icon:'󰇚',message:'Downloading'}).kind,'download');
 assert.equal(read({icon:'keyboard',value:1,max:2,progressText:'On'}).progressText,'On');
 assert.equal(read({message:'x'.repeat(4000)}).message.length,2048);
 assert.equal(parse('x'.repeat(8193)),null);

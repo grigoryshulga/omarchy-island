@@ -12,7 +12,7 @@ Column {
   required property var backend
   required property var strings
   property bool expanded:false
-  property real availableHeight: 500
+  property real availableHeight: Style.space(500)
   property alias center: center
   property bool centerOpen:false
   property bool compact:false
@@ -40,6 +40,7 @@ Column {
   RowLayout {
     visible:root.showHeader
     width:parent.width
+    spacing:Design.gap.small
     SectionLink {
       objectName:"limitsExpand";Layout.fillWidth:true;title:root.strings.t("limits.title")
       focusable:root.expanded;feedback:root.feedback
@@ -81,12 +82,19 @@ Column {
     actionText:kind==="error" && root.expanded ? root.strings.t("limits.refresh") : ""
     onActionRequested:root.backend.refresh()
   }
-  FeedbackButton {
-    objectName:"limitsOpenAll"
+  Item {
+    width:parent.width;implicitHeight:limitsOpenAll.implicitHeight
     visible:root.expanded && root.compact && !root.centerOpen && !root.rows.length
-    text:root.strings.t("limits.openAll")
-    focusable:true;feedback:root.feedback
-    onClicked:root.detailsRequested()
+    FeedbackButton {
+      id:limitsOpenAll
+      objectName:"limitsOpenAll"
+      anchors.left:parent.left
+      anchors.leftMargin:Design.type.icon+Design.gap.small
+      compact:true
+      text:root.strings.t("limits.openAll")
+      focusable:true;feedback:root.feedback
+      onClicked:root.detailsRequested()
+    }
   }
   AgentLimitsCenter {
     id: center

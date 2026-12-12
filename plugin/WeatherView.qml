@@ -35,6 +35,7 @@ Item {
     text: root.temp(-100)
   }
   signal backRequested()
+  signal settingsRequested()
   signal temperatureUnitRequested(string value)
   implicitHeight: body.implicitHeight
   onActiveChanged: { if(!active) cancelEditing(); else clockNow=Date.now() }
@@ -116,95 +117,100 @@ Item {
     width: viewport.width
     height:Math.max(implicitHeight,root.height)
     spacing:Design.gap.section
-    RowLayout {
-      Layout.fillWidth: true
-      spacing:Design.gap.tight
-      NavigationBackButton {
-        objectName:"weatherBack";visible:root.showBack
-        strings:root.strings;feedback:root.feedback
-        onClicked:root.backRequested()
-      }
-      Item {
-        id: locationSlot
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        implicitHeight: Math.max(locationButton.implicitHeight,city.implicitHeight)
-        FeedbackButton {
-          id: locationButton
-          objectName: "weatherLocation"
-          anchors.fill: parent
-          visible: !root.editing
-          feedback: root.feedback
-          text: root.report && root.report.location ? root.report.location : root.strings.t("weather.title")
-          fontSize: Design.type.section
-          fontWeight: Design.weight("section")
-          radius: Design.controlRadius
-          leftAlign: true
-          focusable: true
-          tooltipText: root.strings.t("weather.changeCity")
-          onClicked: root.startEditing()
-        }
-        DesignTextField {
-          id: city
-          objectName: "weatherCityInput"
-          anchors.fill: parent
-          visible: root.editing
-          placeholderText: root.strings.t("weather.searchCity")
-          Accessible.name:placeholderText
-          Accessible.description:root.searchMessage ? root.strings.t(root.searchMessage) : ""
-          onTextChanged: if(root.editing) {root.shortQuery=false;root.draftAuto=false;root.weather.cancelSearch();searchDelay.restart()}
-          Keys.onReturnPressed: root.commitCity()
-          Keys.onEnterPressed: root.commitCity()
-          Keys.onEscapePressed: event => {root.cancelEditing(true);event.accepted=true}
-        }
-      }
-      ActionButton {
-        id: autoButton
-        objectName: "weatherAuto"
-        visible: root.editing
-        feedback: root.feedback
-        text: root.strings.t("weather.auto")
-        onClicked: {city.text=root.strings.t("weather.auto");searchDelay.stop();root.draftAuto=true;city.forceActiveFocus()}
-      }
-      PlainText {
-        objectName: "weatherUpdated"
-        Layout.maximumWidth: root.width*0.45
-        visible: !root.editing && text!==""
-        text: root.weather && root.weather.loading ? root.strings.t("weather.loading") : root.report ? root.strings.t("weather.updated").arg(new Date(root.report.fetchedAt*1000).toLocaleTimeString(Qt.locale(Commons.I18n.formatLocale),"HH:mm")) : ""
-        color: Design.secondaryText
-        typeRole:"caption"
-      }
-      FeedbackButton { objectName: "weatherRefresh"; feedback: root.feedback; iconText: "󰑐"; tooltipText: root.strings.t("weather.refresh"); radius: Design.controlRadius; horizontalPadding:Design.gap.small; focusable: true; enabled: root.weather!==null && !root.weather.loading; onClicked: root.weather.refresh() }
-    }
     ColumnLayout {
-      id: suggestions
       Layout.fillWidth: true
-      visible: root.editing && root.weather && (root.weather.suggestions.length>0 || root.searchMessage!=="")
-      spacing:Design.gap.small
-      Repeater {
-        id: cityResults
-        model: root.weather ? root.weather.suggestions : []
-        FeedbackButton {
-          required property var modelData
-          required property int index
-          objectName: "weatherCityResult-"+index
-          feedback: root.feedback
-          Layout.fillWidth: true
-          text: modelData.name+" · "+modelData.description
-          leftAlign: true
-          fontSize: Design.type.label
-          radius: Design.controlRadius
-          focusable: true
-          onClicked: {root.weather.choose(modelData);root.cancelEditing(true)}
+      spacing: Design.gap.small
+      RowLayout {
+        Layout.fillWidth: true
+        spacing:Design.gap.tight
+        NavigationBackButton {
+          objectName:"weatherBack";visible:root.showBack
+          strings:root.strings;feedback:root.feedback
+          onClicked:root.backRequested()
         }
+        Item {
+          id: locationSlot
+          Layout.fillWidth: true
+          Layout.minimumWidth: 0
+          implicitHeight: Math.max(locationButton.implicitHeight,city.implicitHeight)
+          FeedbackButton {
+            id: locationButton
+            objectName: "weatherLocation"
+            anchors.fill: parent
+            visible: !root.editing
+            feedback: root.feedback
+            text: root.report && root.report.location ? root.report.location : root.strings.t("weather.title")
+            fontSize: Design.type.section
+            fontWeight: Design.weight("section")
+            radius: Design.controlRadius
+            leftAlign: true
+            focusable: true
+            tooltipText: root.strings.t("weather.changeCity")
+            onClicked: root.startEditing()
+          }
+          DesignTextField {
+            id: city
+            objectName: "weatherCityInput"
+            anchors.fill: parent
+            visible: root.editing
+            placeholderText: root.strings.t("weather.searchCity")
+            Accessible.name:placeholderText
+            Accessible.description:root.searchMessage ? root.strings.t(root.searchMessage) : ""
+            onTextChanged: if(root.editing) {root.shortQuery=false;root.draftAuto=false;root.weather.cancelSearch();searchDelay.restart()}
+            Keys.onReturnPressed: root.commitCity()
+            Keys.onEnterPressed: root.commitCity()
+            Keys.onEscapePressed: event => {root.cancelEditing(true);event.accepted=true}
+          }
+        }
+        ActionButton {
+          id: autoButton
+          objectName: "weatherAuto"
+          visible: root.editing
+          feedback: root.feedback
+          text: root.strings.t("weather.auto")
+          onClicked: {city.text=root.strings.t("weather.auto");searchDelay.stop();root.draftAuto=true;city.forceActiveFocus()}
+        }
+        PlainText {
+          objectName: "weatherUpdated"
+          Layout.maximumWidth: root.width*0.45
+          visible: !root.editing && text!==""
+          text: root.weather && root.weather.loading ? root.strings.t("weather.loading") : root.report ? root.strings.t("weather.updated").arg(new Date(root.report.fetchedAt*1000).toLocaleTimeString(Qt.locale(Commons.I18n.formatLocale),"HH:mm")) : ""
+          color: Design.secondaryText
+          typeRole:"caption"
+        }
+        FeedbackButton { objectName: "weatherRefresh"; feedback: root.feedback; compact: true; iconText: "󰑐"; tooltipText: root.strings.t("weather.refresh"); radius: Design.controlRadius; horizontalPadding: 0; implicitWidth: Design.compactControlHeight; implicitHeight: Design.compactControlHeight; focusable: true; enabled: root.weather!==null && !root.weather.loading; onClicked: root.weather.refresh() }
+        FeedbackButton { objectName: "weatherSettings"; feedback: root.feedback; compact: true; iconText: "󰒓"; tooltipText: root.strings.t("settings.title"); radius: Design.controlRadius; horizontalPadding: 0; implicitWidth: Design.compactControlHeight; implicitHeight: Design.compactControlHeight; focusable: true; onClicked: root.settingsRequested() }
       }
-      PlainText {
-        objectName:"weatherSearchStatus"
-        Layout.fillWidth:true
-        visible:root.searchMessage!==""
-        text:visible ? root.strings.t(root.searchMessage) : ""
-        wrapMode:Text.Wrap;maximumLineCount:3
-        color:Design.secondaryText;typeRole:"caption"
+      ColumnLayout {
+        id: suggestions
+        Layout.fillWidth: true
+        visible: root.editing && root.weather && (root.weather.suggestions.length>0 || root.searchMessage!=="")
+        spacing:Design.gap.small
+        Repeater {
+          id: cityResults
+          model: root.weather ? root.weather.suggestions : []
+          FeedbackButton {
+            required property var modelData
+            required property int index
+            objectName: "weatherCityResult-"+index
+            feedback: root.feedback
+            Layout.fillWidth: true
+            text: modelData.name+" · "+modelData.description
+            leftAlign: true
+            fontSize: Design.type.label
+            radius: Design.controlRadius
+            focusable: true
+            onClicked: {root.weather.choose(modelData);root.cancelEditing(true)}
+          }
+        }
+        PlainText {
+          objectName:"weatherSearchStatus"
+          Layout.fillWidth:true
+          visible:root.searchMessage!==""
+          text:visible ? root.strings.t(root.searchMessage) : ""
+          wrapMode:Text.Wrap;maximumLineCount:3
+          color:Design.secondaryText;typeRole:"caption"
+        }
       }
     }
     Item {
@@ -248,7 +254,7 @@ Item {
             Accessible.name: tooltipText
             fontSize: Design.type.page
             fontWeight: Design.weight("page")
-            horizontalPadding: Style.space(2)
+            horizontalPadding: Design.gap.micro
             verticalPadding: 0
             compact: true
             focusable: true
@@ -358,7 +364,7 @@ Item {
                 radius: Math.min(Design.controlRadius,width/2)
                 Rectangle {
                   objectName: "weatherRange"
-                  readonly property real markerHeight: Math.min(parent.height,Style.space(2))
+                  readonly property real markerHeight: Math.min(parent.height, Design.gap.micro)
                   width: parent.width
                   y: modelData.rangeTop*(parent.height-markerHeight)
                   height: markerHeight+modelData.rangeHeight*(parent.height-markerHeight)

@@ -28,6 +28,15 @@ PanelWindow {
   property bool fitEventContent: false
   property bool fileDragActive: false
   property bool morphing: false
+  property real dockBlend: 1
+  NumberAnimation {
+    id: dockBlendAnim
+    target: root
+    property: "dockBlend"
+    to: 1
+    duration: Preferences.panelDuration(200)
+    easing.type: Easing.OutCubic
+  }
   readonly property bool animateMorph: Preferences.panelDuration(1) > 0
   readonly property real morphTarget: paintOpen && morphing ? 1 : 0
   property real animatedMorph: morphTarget
@@ -35,6 +44,7 @@ PanelWindow {
   readonly property bool replacingAnchor: morphing && (open || morphProgress > 0)
   readonly property real anchorCoverage: morphing ? Math.min(1, morphProgress * 5) : 0
   Behavior on animatedMorph {
+    id: animatedMorphBehavior
     enabled: root.animateMorph
     NumberAnimation {
       duration: Preferences.panelDuration(root.paintOpen ? 280 : 240)
@@ -121,10 +131,19 @@ PanelWindow {
       // Finish an in-flight transition from its current geometry when an
       // alert is replaced or the popup is reopened during the return.
       const resumingMorph = morphing && shown > 0
-      if (shown <= 0) morphing = morphFromAnchor
+      if (!morphFromAnchor && morphing) {
+        animatedMorphBehavior.enabled = false
+        morphing = false
+        animatedMorph = Qt.binding(function() { return root.morphTarget })
+        animatedMorphBehavior.enabled = Qt.binding(function() { return root.animateMorph })
+      } else if (shown <= 0) {
+        morphing = morphFromAnchor
+      }
+      dockBlendAnim.stop()
+      dockBlend = 1
       frameSuppressed=frameless
       bareCardShown=bareCard
-      if (!resumingMorph) {
+      if (!resumingMorph || !morphing) {
         settledWidth = contentWidth
         settledHeight = contentHeight
         layoutWidth = contentWidth
@@ -141,6 +160,17 @@ PanelWindow {
     }
     primeFocus()
   }
+  onMorphFromAnchorChanged: {
+    if (open && morphFromAnchor && !morphing) {
+      dockBlendAnim.stop()
+      dockBlend = root.animateMorph ? 0 : 1
+      animatedMorphBehavior.enabled = false
+      morphing = true
+      animatedMorph = Qt.binding(function() { return root.morphTarget })
+      animatedMorphBehavior.enabled = Qt.binding(function() { return root.animateMorph })
+      if (root.animateMorph) dockBlendAnim.restart()
+    }
+  }
   // Keep the toast's compact treatment through closing.
   onBareCardChanged:Qt.callLater(function(){if(root.open) root.bareCardShown=root.bareCard})
   onFramelessChanged: Qt.callLater(function(){if(root.open) root.frameSuppressed=root.frameless})
@@ -156,7 +186,7 @@ PanelWindow {
     else { focusPrime.stop(); focusPrimed = false }
   }
   Timer { id: focusPrime; interval: 75; onTriggered: root.focusPrimed = true }
-  readonly property bool resizeWhileOpen: morphing ? open && morphProgress > 0 : paintOpen && reveal.stretch >= 1
+  readonly property bool resizeWhileOpen: morphing ? open && morphProgress > 0 : paintOpen && reveal.stretch > 0
   readonly property int resizeDuration: morphing ? Preferences.panelDuration(200) : Preferences.duration(200)
   Behavior on settledWidth {
     enabled: root.resizeWhileOpen
@@ -176,26 +206,31 @@ PanelWindow {
   readonly property string position: bar ? bar.position : "top"
   readonly property point cardOrigin: {
     var sw = screen ? screen.width : root.width, sh = screen ? screen.height : root.height
-    var destination = Geometry.origin(position,sw,sh,thickness,margin,layoutWidth,layoutHeight,
-      centerOnBar ? sw/2 : anchorCenter.x,centerOnBar ? sh/2 : anchorCenter.y)
     var widthAtDestination = morphing ? settledWidth : drawnWidth
     var heightAtDestination = morphing ? settledHeight : drawnHeight
-    var x = destination.x + (layoutWidth-widthAtDestination)/2
+    var clampW = resizeWhileOpen && !morphing ? widthAtDestination : layoutWidth
+    var clampH = resizeWhileOpen && !morphing ? heightAtDestination : layoutHeight
+    var destination = Geometry.origin(position,sw,sh,thickness,margin,clampW,clampH,
+      centerOnBar ? sw/2 : anchorCenter.x,centerOnBar ? sh/2 : anchorCenter.y)
+    var x = destination.x + (clampW-widthAtDestination)/2
     var y = destination.y
     if (Geometry.vertical(position)) {
-      x = position === "right" ? destination.x+layoutWidth-widthAtDestination : destination.x
-      y += (layoutHeight-heightAtDestination)/2
-    } else if (position === "bottom") y += layoutHeight-heightAtDestination
+      x = position === "right" ? destination.x+clampW-widthAtDestination : destination.x
+      y += (clampH-heightAtDestination)/2
+    } else if (position === "bottom") y += clampH-heightAtDestination
     if (morphing && anchorWindow) {
       // The anchor window is a thin strip. Translate its local rectangle to
       // the popup's output coordinates before interpolating the two cards.
       const anchorX = anchorCenter.x - anchorItem.width / 2 + (position === "right" ? sw - anchorWindow.width : 0)
       const anchorY = anchorCenter.y - anchorItem.height / 2 + (position === "bottom" ? sh - anchorWindow.height : 0)
       // Hold the screen-facing edge in place while the card grows inward.
-      if (position === "left") x = anchorX
-      else if (position === "right") x = anchorX + anchorItem.width - widthAtDestination
-      else if (position === "bottom") y = anchorY + anchorItem.height - heightAtDestination
-      else y = anchorY
+      var dockX = x, dockY = y
+      if (position === "left") dockX = anchorX
+      else if (position === "right") dockX = anchorX + anchorItem.width - widthAtDestination
+      else if (position === "bottom") dockY = anchorY + anchorItem.height - heightAtDestination
+      else dockY = anchorY
+      x = x + (dockX - x) * dockBlend
+      y = y + (dockY - y) * dockBlend
       x = interpolate(anchorX, x)
       y = interpolate(anchorY, y)
     }

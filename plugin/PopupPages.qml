@@ -143,6 +143,7 @@ Item {
   Shortcut {sequences:["Down","J","О"];context:Qt.WindowShortcut;enabled:root.directionEnabled(false);onActivated:root.keyboardDirection(0,1)}
   Keys.priority:Keys.AfterItem
   Keys.onPressed:event=>{event.accepted=root.handleKeyboard(event)}
+  function resetPosition() { positioned = false; pageMotion.stop(); wrapping = false }
   function syncPage() {
     if(!ready || pager.width<=0) return
     var view=pager.contentItem
@@ -155,7 +156,7 @@ Item {
     var page=pager.itemAt(next)
     if(!page) return
     var target=page.x
-    if(!positioned || Math.abs(from-target)<0.5 || Preferences.reduceMotion) {view.contentX=target;wrapping=false}
+    if(!positioned || !root.visible || Math.abs(from-target)<0.5 || Preferences.reduceMotion) {view.contentX=target;wrapping=false}
     else {
       view.contentX=from
       pageMotion.from=from;pageMotion.to=target;pageMotion.restart()
@@ -176,6 +177,7 @@ Item {
     requestPage(enabledPages[closest])
   }
   function handleWheel(event) {
+    var hasPixel=!!(event.pixelDelta.x || event.pixelDelta.y)
     var x=event.pixelDelta.x || event.angleDelta.x
     var y=event.pixelDelta.y || event.angleDelta.y
     if (event.modifiers & Qt.ShiftModifier) x=x || y
@@ -184,14 +186,20 @@ Item {
     var sign=x<0 ? -1 : 1
     if (sign!==root.wheelDirection) { root.wheelDistance=0; root.wheelLatched=false }
     root.wheelDirection=sign
-    wheelIdle.restart()
-    if (root.wheelLatched) return
+    if (hasPixel) {
+      if (root.wheelLatched) return
+      wheelIdle.restart()
+    } else {
+      root.wheelLatched=false
+      wheelIdle.restart()
+    }
     root.wheelDistance+=x
-    var threshold=event.pixelDelta.x || event.pixelDelta.y ? 40 : 90
+    var threshold=hasPixel ? 40 : 90
     if (Math.abs(root.wheelDistance)<threshold) return
     var step=(Commons.I18n.rightToLeft ? sign>0 : sign<0) ? 1 : -1
     var next=Settings.nextPage(enabledPages,selectedPage,step)
-    root.wheelLatched=true
+    root.wheelDistance=0
+    if (hasPixel) root.wheelLatched=true
     requestPage(next)
   }
   function requestPage(index) {
@@ -209,7 +217,6 @@ Item {
   }
   onSelectedPageChanged:scheduleSync()
   onWidthChanged: scheduleSync()
-  onHeightChanged: scheduleSync()
   onLastPageChanged: if(ready) {if(weather && lastPage<3) pageRequested(1);else scheduleSync()}
   onEnabledPagesChanged:Qt.callLater(updatePages)
   Component.onCompleted: { ready = true; updatePages(); scheduleSync() }

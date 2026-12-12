@@ -35,6 +35,7 @@ ContainerSurface {
   readonly property var feedback: externalFeedback || brailleFeedback
   signal expandRequested()
   signal batchRequested()
+  signal activated()
   function dismissGroup() {
     var backend=service,keys=group.rows.map(function(row){return row.key})
     keys.forEach(function(key){backend.remove(key)})
@@ -52,17 +53,19 @@ ContainerSurface {
   ColumnLayout {
     id: content
     anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-    anchors.margins: root.compact ? Design.gap.small : Design.cardPadding
-    anchors.topMargin:root.verticalPadding
+    anchors.leftMargin: root.compact ? Design.gap.small : Design.cardPadding
+    anchors.rightMargin: root.compact ? Design.gap.small : Design.cardPadding
+    anchors.topMargin: root.verticalPadding
     spacing:Design.gap.tight
     RowLayout {
       Layout.fillWidth: true
+      spacing: Design.gap.small
       Layout.preferredHeight:root.compact ? Design.lineHeight("caption") : Design.inlineControlHeight
       Item {
         id:sourceIcon
         objectName:"notificationSourceIcon"
         Layout.preferredWidth: Style.space(root.compact ? 12 : 16); Layout.preferredHeight: width
-        PlainText { anchors.centerIn: parent; text: "󰂚"; font.pixelSize: root.compact ? Style.font.caption : Style.font.body; color: Design.accent; visible: icon.status !== Image.Ready }
+        PlainText { anchors.centerIn: parent; text: "󰂚"; typeRole: "caption"; font.pixelSize: root.compact ? Style.font.caption : Style.font.body; lineHeight: font.pixelSize; color: Design.accent; visible: icon.status !== Image.Ready }
         Image { id: icon; anchors.fill: parent; source: root.group.rows.length && root.group.rows[0].appIcon ? Quickshell.iconPath(root.group.rows[0].appIcon,true) : ""; asynchronous: true; fillMode: Image.PreserveAspectFit }
       }
       PlainText { Layout.fillWidth: true; Layout.minimumWidth:0; text: root.group.source; color: Design.accent; typeRole:"caption" }
@@ -73,6 +76,7 @@ ContainerSurface {
         text:visible ? root.strings.tn("notifications.new",root.toastCount).arg(Commons.I18n.formatNumber(root.toastCount)) : ""
         tooltipText:visible ? root.strings.t("notifications.active") : ""
         compact:true
+        implicitHeight:Design.lineHeight("caption")
         horizontalPadding:Design.gap.tight
         verticalPadding:0
         fontSize:Design.type.caption
@@ -143,6 +147,7 @@ ContainerSurface {
           radialBraille: root.radialBraille
           feedback: root.feedback
           onExpandRequested: root.expandRequested()
+          onActivated: root.activated()
         }
       }
     }

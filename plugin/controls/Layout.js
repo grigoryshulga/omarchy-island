@@ -4,6 +4,11 @@ var MAX_ROW = 64
 var mainDefaults = ["audio", "bluetooth", "network", "tailscale", "monitors"]
 var favoriteDefaults = ["audio", "bluetooth", "network", "dnd", "nightLight"]
 var quickDefaults = ["microphone", "dnd", "nightLight", "stayAwake", "recording", "remote"]
+var actionDefaults = [
+  "clipboard", "emojis", "screenshot", "ocr", "colorPicker",
+  "themes", "wallpapers", "speedtest", "diskSpeedtest", "wifiQr", "omarchyMenu"
+]
+function isBuiltInAction(key) { return actionDefaults.indexOf(key) >= 0 }
 function favoriteLimit(size) {return size==="large" ? 10 : size==="minimal" ? 3 : 5}
 function favoriteTiles(data,size) {
   var columns=size==="minimal" ? 3 : 5
@@ -12,6 +17,7 @@ function favoriteTiles(data,size) {
 }
 function safeKey(key) {
   return typeof key === "string" && (mainDefaults.concat(quickDefaults).indexOf(key) >= 0
+    || isBuiltInAction(key)
     || /^plugin:[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/.test(key))
 }
 function sectionKey(key) { return typeof key === "string" && /^section:[0-9]{1,6}$/.test(key) }
@@ -35,7 +41,7 @@ function normalize(data) {
   function ordered(rows, defaults, external) {
     var result = []
     if (Array.isArray(rows)) rows.slice(0, 256).forEach(function(key) {
-      if ((safeKey(key) || external && sectionKey(key)) && (sectionKey(key) || defaults.indexOf(key) >= 0 || external && key.indexOf("plugin:") === 0) && result.indexOf(key) < 0) result.push(key)
+      if ((safeKey(key) || external && sectionKey(key)) && (sectionKey(key) || defaults.indexOf(key) >= 0 || external && (key.indexOf("plugin:") === 0 || isBuiltInAction(key))) && result.indexOf(key) < 0) result.push(key)
     })
     defaults.forEach(function(key) {if (result.indexOf(key) < 0) result.push(key)})
     return result
@@ -88,7 +94,7 @@ function syncOrderFromPlacements(next, placed) {
   var visibleOrder = placed.map(function(p) { return p.key })
   var hiddenOrder = next.order.filter(function(k) { return visibleOrder.indexOf(k) < 0 })
   next.order = visibleOrder.concat(hiddenOrder)
-  next.main = next.order.filter(function(value) { return mainDefaults.indexOf(value) >= 0 || value.indexOf("plugin:") === 0 })
+  next.main = next.order.filter(function(value) { return mainDefaults.indexOf(value) >= 0 || isBuiltInAction(value) || value.indexOf("plugin:") === 0 })
   next.quick = next.order.filter(function(value) { return quickDefaults.indexOf(value) >= 0 })
 }
 function move(data, group, key, target) {
@@ -109,7 +115,7 @@ function move(data, group, key, target) {
     next.order.splice(next.order.indexOf(key),1)
     next.order.splice(at,0,key)
   } else if(group==="order") {
-    next.main=next.order.filter(function(value){return mainDefaults.indexOf(value)>=0 || value.indexOf("plugin:")===0})
+    next.main=next.order.filter(function(value){return mainDefaults.indexOf(value)>=0 || isBuiltInAction(value) || value.indexOf("plugin:")===0})
     next.quick=next.order.filter(function(value){return quickDefaults.indexOf(value)>=0})
   }
   return next

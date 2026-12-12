@@ -30,11 +30,20 @@ Item {
   property var nodes:Pipewire.nodes.values
   property var networking:Networking
   property string outputName:""
+  readonly property var nodeNames: {
+    var list=[]
+    var items=root.nodes || []
+    for(var i=0;i<items.length;i++) if(items[i] && items[i].name) list.push(String(items[i].name))
+    return list
+  }
   property var output: {
-    var nodes=root.nodes
+    var nodes=root.nodes || []
+    var audioNodes=typeof AudioNodes!=="undefined" ? AudioNodes : null
     for(var i=0;i<nodes.length;i++) {
       var node=nodes[i]
-      if(node && node.isSink && !node.isStream && node.name===outputName) return node
+      if(!node || !node.isSink || node.isStream) continue
+      if(audioNodes && audioNodes.platformHides(node.name,root.nodeNames)) continue
+      if(node.name===outputName) return node
     }
     return sink
   }

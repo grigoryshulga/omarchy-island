@@ -38,9 +38,10 @@ Item {
     return anchorWindow ? anchorItem.mapToItem(anchorWindow.contentItem,0,0) : Qt.point(0,0)
   }
   TransformWatcher {id:anchorWatcher;a:root.anchorWindow ? root.anchorWindow.contentItem : null;b:root.anchorItem}
+  readonly property bool panelConfigured: !!panel.screen && panel.width === panel.screen.width && panel.height === panel.screen.height
   readonly property real shown: Preferences.reduceMotion ? (presented ? 1 : 0) : animatedShown
   property real animatedShown: 0
-  Component.onCompleted:animatedShown=Qt.binding(function(){return root.presented ? 1 : 0})
+  Component.onCompleted:animatedShown=Qt.binding(function(){return root.presented && root.panelConfigured ? 1 : 0})
   Behavior on animatedShown {
     NumberAnimation {
       duration:Preferences.duration(root.presented ? 280 : 190)
@@ -84,7 +85,7 @@ Item {
       borderSpec:Design.popupBorder
       transformOrigin:Item.Center
       scale:0.93+0.07*root.shown
-      opacity:panel.screen && panel.width===panel.screen.width && panel.height===panel.screen.height ? root.shown : 0
+      opacity:root.panelConfigured ? root.shown : 0
       RowLayout {
         anchors.fill:parent
         anchors.leftMargin:Design.gap.medium

@@ -44,7 +44,7 @@ Item {
             Layout.fillWidth:true;columns:7;columnSpacing:0;rowSpacing:0
             Repeater {
               model:7
-              PlainText {required property int index;readonly property int modelData:root.weekdays[index];Layout.fillWidth:true;Layout.preferredWidth:1;text:root.formatLocale.dayName(modelData,Locale.NarrowFormat);typeRole:"caption";horizontalAlignment:Text.AlignHCenter;color:tile.selected ? Design.selectedSecondaryText : Design.secondaryText}
+              PlainText {required property int index;readonly property int modelData:root.weekdays[index];Layout.fillWidth:true;Layout.preferredWidth:1;text:root.formatLocale.dayName(modelData,Locale.NarrowFormat);typeRole:"caption";horizontalAlignment:Text.AlignHCenter;elide:Text.ElideNone;fontSizeMode:Text.HorizontalFit;minimumPixelSize:Math.max(1,Math.round(Design.type.caption*0.7));color:tile.selected ? Design.selectedSecondaryText : Design.secondaryText}
             }
             Repeater {
               model:42
@@ -54,6 +54,7 @@ Item {
                 Layout.fillWidth:true;Layout.preferredWidth:1
                 text:modelData.inMonth ? Commons.I18n.formatNumber(modelData.day) : ""
                 typeRole:"caption";horizontalAlignment:Text.AlignHCenter
+                elide:Text.ElideNone;fontSizeMode:Text.HorizontalFit;minimumPixelSize:Math.max(1,Math.round(Design.type.caption*0.7))
                 font.bold:modelData.today || root.reminderDays.indexOf(modelData.key)>=0
                 color:modelData.today ? Design.accent : tile.selected ? Design.selectedText : Design.text
               }

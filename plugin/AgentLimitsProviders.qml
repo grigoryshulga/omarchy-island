@@ -37,7 +37,7 @@ Column {
       ColumnLayout {
         id:body;x:Design.gap.large;y:Design.gap.large;width:parent.width-2*Design.gap.large;spacing:Design.gap.small
         RowLayout {
-          Layout.fillWidth: true
+          Layout.fillWidth: true; spacing: Design.gap.small
           AgentProviderIcon { providerId: card.modelData.id }
           PlainText {Layout.fillWidth:true;typeRole:"title";text:card.modelData.name;elide:Text.ElideRight}
           FeedbackButton {
@@ -52,7 +52,7 @@ Column {
         PlainText {visible:!root.adding || root.editingId===card.modelData.id;Layout.fillWidth:true;typeRole:"caption";wrapMode:Text.Wrap;color:Design.secondaryText;text:root.strings.t("limits.provider.connect."+card.modelData.id)}
         RowLayout {
           visible: !root.adding
-          Layout.fillWidth:true
+          Layout.fillWidth:true;spacing:Design.gap.small
           FeedbackButton {
             Layout.fillWidth:true
             text:root.strings.t(card.modelData.enabled ? "limits.provider.disable" : "limits.provider.enable")
@@ -77,13 +77,13 @@ Column {
             DesignTextField {objectName:"agentSecret-"+card.modelData.id;Layout.fillWidth:true;maximumLength:100;Accessible.name:secretField.label;Accessible.description:secretField.message;invalid:!!secretField.error;text:root.secretDraft;enabled:root.backend && !root.backend.busy;onTextEdited:root.secretDraft=text}
           }
           RowLayout {
-            Layout.fillWidth:true
+            Layout.fillWidth:true;spacing:Design.gap.small
             visible:["zai","moonshot","kimi-code","minimax"].indexOf(card.modelData.id)>=0
             FeedbackButton {Layout.fillWidth:true;text:root.strings.t("limits.provider.global");selected:root.regionDraft==="global";focusable:true;onClicked:root.regionDraft="global"}
             FeedbackButton {Layout.fillWidth:true;text:root.strings.t("limits.provider.china");selected:root.regionDraft==="cn";focusable:true;onClicked:root.regionDraft="cn"}
           }
           RowLayout {
-            Layout.fillWidth:true
+            Layout.fillWidth:true;spacing:Design.gap.small
             FeedbackButton {objectName:"agentProviderSave-"+card.modelData.id;Layout.fillWidth:true;text:root.strings.t("limits.provider.save");focusable:true;enabled:root.backend && !root.backend.busy && root.secretDraftValid;onClicked:{var id=card.modelData.id,secret=root.secretDraft,region=root.regionDraft,backend=root.backend;root.editingId="";backend.change(id,"connect",secret,region)}}
             FeedbackButton {text:root.strings.t("limits.provider.cancel");focusable:true;onClicked:root.editingId=""}
           }

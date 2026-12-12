@@ -1,0 +1,398 @@
+#!/usr/bin/env python3
+"""Command-line interface for Omarchy Island IPC, Live Activities, timers, and setup."""
+
+import argparse
+import json
+import math
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+BIN_DIR = Path(__file__).resolve().parent
+OPEN_TARGETS = {
+    "overview": ["open"],
+    "calendar": ["calendar"],
+    "weather": ["weather"],
+    "controls": ["controls"],
+    "notifications": ["notifications"],
+    "downloads": ["downloads"],
+    "now": ["now"],
+    "timers": ["timers"],
+    "system": ["system"],
+    "themes": ["themes"],
+    "wallpapers": ["wallpapers"],
+    "settings": ["settings"],
+    "agent-limits": ["agentLimits"],
+    "agentLimits": ["agentLimits"],
+    "t3": ["t3"],
+    "herdr": ["herdr"],
+    "openbot": ["openbot"],
+}
+SECTION_RE = re.compile(r"^[a-zA-Z0-9._:-]{1,128}$")
+ACTIVITY_ID_RE = re.compile(r"^[a-zA-Z0-9._:-]{1,64}$")
+APP_ID_RE = re.compile(r"^[a-zA-Z0-9._-]{1,128}$")
+COMPOUND_DURATION_RE = re.compile(
+    r"^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$", re.IGNORECASE
+)
+
+
+def parse_duration_seconds(raw: str) -> int:
+    text = raw.strip()
+    if not text:
+        raise argparse.ArgumentTypeError("duration must not be empty")
+
+    if ":" in text:
+        parts = text.split(":")
+        if len(parts) not in (2, 3) or not all(p.isdigit() for p in parts):
+            raise argparse.ArgumentTypeError(
+                f"invalid duration '{raw}'; expected seconds, e.g. 30, 5m, 1h30m, or hh:mm:ss"
+            )
+        nums = [int(p) for p in parts]
+        if len(nums) == 2:
+            minutes, seconds = nums
+            if seconds >= 60:
+                raise argparse.ArgumentTypeError(f"invalid seconds in duration '{raw}'")
+            total = minutes * 60 + seconds
+        else:
+            hours, minutes, seconds = nums
+            if minutes >= 60 or seconds >= 60:
+                raise argparse.ArgumentTypeError(f"invalid minutes/seconds in duration '{raw}'")
+            total = hours * 3600 + minutes * 60 + seconds
+    else:
+        match = COMPOUND_DURATION_RE.fullmatch(text)
+        if not match or not any(match.groups()):
+            raise argparse.ArgumentTypeError(
+                f"invalid duration '{raw}'; expected seconds, e.g. 30, 5m, 1h30m, or 00:05:00"
+            )
+        hours = int(match.group(1) or 0)
+        minutes = int(match.group(2) or 0)
+        seconds = int(match.group(3) or 0)
+        total = hours * 3600 + minutes * 60 + seconds
+
+    if total < 1 or total > 86400:
+        raise argparse.ArgumentTypeError("duration must be between 1 second and 24 hours (86400s)")
+    return total
+
+
+def parse_progress(raw: str):
+    text = raw.strip().lower()
+    if text in ("null", "none"):
+        return None
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "progress must be a finite number in 0..1 (e.g. 0.5) or 'null'"
+        ) from exc
+    if not math.isfinite(value) or value < 0.0 or value > 1.0:
+        raise argparse.ArgumentTypeError("progress must be strictly between 0.0 and 1.0")
+    return value
+
+
+def parse_ttl(raw: str) -> int:
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("ttl must be an integer in 0..3600000 ms") from exc
+    if value < 0 or value > 3600000:
+        raise argparse.ArgumentTypeError("ttl must be between 0 and 3600000 ms")
+    return value
+
+
+def validate_activity_id(raw: str) -> str:
+    if not ACTIVITY_ID_RE.fullmatch(raw):
+        raise argparse.ArgumentTypeError(
+            "activity id must match [a-zA-Z0-9._:-]{1,64}"
+        )
+    return raw
+
+
+def validate_app_id(raw: str) -> str:
+    if raw == "":
+        return ""
+    if not APP_ID_RE.fullmatch(raw):
+        raise argparse.ArgumentTypeError(
+            "app id must match [a-zA-Z0-9._-]{1,128}"
+        )
+    return raw
+
+
+def add_activity_flags(parser: argparse.ArgumentParser, require_title: bool) -> None:
+    parser.add_argument(
+        "--title",
+        required=require_title,
+        help="Activity title (max 160 chars)",
+    )
+    parser.add_argument("--subtitle", default=None, help="Optional subtitle (max 240 chars)")
+    parser.add_argument("--source", default=None, help="Optional source name (max 64 chars)")
+    parser.add_argument("--icon", default=None, help="Optional Nerd Font glyph (max 8 chars)")
+    parser.add_argument(
+        "--progress",
+        type=parse_progress,
+        default=argparse.SUPPRESS,
+        help="Progress fraction strictly in 0..1 (or 'null' for indeterminate)",
+    )
+    parser.add_argument(
+        "--state",
+        choices=["running", "attention", "done", "error"],
+        default=None,
+        help="Activity state",
+    )
+    parser.add_argument(
+        "--ttl",
+        dest="ttlMs",
+        type=parse_ttl,
+        default=None,
+        help="Auto-expiry in milliseconds (0..3600000; 0 disables expiry)",
+    )
+    parser.add_argument(
+        "--action-label",
+        dest="actionLabel",
+        default=None,
+        help="Optional action button label (max 40 chars)",
+    )
+    parser.add_argument("--url", default=None, help="Optional https/http/mailto action URL")
+    parser.add_argument(
+        "--app",
+        dest="appId",
+        type=validate_app_id,
+        default=None,
+        help="Optional Hyprland appId to focus on activation",
+    )
+
+
+def build_activity_payload(args: argparse.Namespace, include_id: bool) -> dict:
+    payload = {}
+    if include_id:
+        payload["id"] = args.id
+    for key in ("title", "subtitle", "source", "icon", "state", "ttlMs", "actionLabel", "url", "appId"):
+        val = getattr(args, key, None)
+        if val is not None:
+            payload[key] = val
+    if hasattr(args, "progress"):
+        payload["progress"] = args.progress
+    return payload
+
+
+def build_argv(args: argparse.Namespace) -> list[str]:
+    cmd = args.command
+
+    if cmd == "open":
+        target = args.target
+        if target.startswith("controls:"):
+            section = target.split(":", 1)[1]
+            if not SECTION_RE.fullmatch(section):
+                raise SystemExit(f"Invalid controls section: {section}")
+            return ["omarchy-shell", "island", "controlsSection", section]
+        mapped = OPEN_TARGETS.get(target)
+        if not mapped:
+            raise SystemExit(f"Unknown open target: {target}")
+        return ["omarchy-shell", "island", *mapped]
+
+    if cmd in ("toggle", "close"):
+        return ["omarchy-shell", "island", cmd]
+
+    if cmd == "status":
+        return ["omarchy-shell", "island", "state" if args.full else "status"]
+
+    if cmd == "dnd":
+        mapping = {
+            "on": ["omarchy-shell", "notifications", "setDnd", "on"],
+            "off": ["omarchy-shell", "notifications", "setDnd", "off"],
+            "toggle": ["omarchy-shell", "notifications", "toggleDnd"],
+            "status": ["omarchy-shell", "notifications", "isDnd"],
+        }
+        return mapping[args.action]
+
+    if cmd == "timer":
+        if args.timer_cmd == "start":
+            return ["omarchy-shell", "island", "timerStart", str(args.duration), args.label]
+        if args.timer_cmd == "pause":
+            return ["omarchy-shell", "island", "timerPause"]
+        return ["omarchy-shell", "island", "timerReset"]
+
+    if cmd == "pomodoro":
+        method = "pomodoroStart" if args.pomo_cmd == "start" else "pomodoroSkip"
+        return ["omarchy-shell", "island", method]
+
+    if cmd == "stopwatch":
+        return ["omarchy-shell", "island", "stopwatchToggle"]
+
+    if cmd == "activity":
+        act = args.activity_cmd
+        if act == "upsert":
+            payload = build_activity_payload(args, include_id=True)
+            return ["omarchy-shell", "island", "activityUpsert", json.dumps(payload, ensure_ascii=False)]
+        if act == "update":
+            payload = build_activity_payload(args, include_id=False)
+            return ["omarchy-shell", "island", "activityUpdate", args.id, json.dumps(payload, ensure_ascii=False)]
+        if act == "dismiss":
+            return ["omarchy-shell", "island", "activityDismiss", args.id]
+        if act == "clear":
+            return ["omarchy-shell", "island", "activityClear"]
+        return ["omarchy-shell", "island", "activityList"]
+
+    if cmd == "panel":
+        if args.mode == "on":
+            helper = BIN_DIR / "enable-panel"
+            if helper.exists():
+                return [str(helper)]
+            return ["omarchy", "bar", "use", "gshulga.island-bar"]
+        return ["omarchy", "bar", "use", "omarchy.bar"]
+
+    if cmd == "indicators":
+        helper = BIN_DIR / "enable-indicators"
+        argv = [str(helper)]
+        if args.mode == "off":
+            argv.append("--disable")
+        return argv
+
+    if cmd == "setup":
+        helper = BIN_DIR / "setup"
+        return [str(helper), *args.setup_args]
+
+    raise SystemExit(f"Unsupported command: {cmd}")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    dry_run_parent = argparse.ArgumentParser(add_help=False)
+    dry_run_parent.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Print the resolved command argv as JSON without executing",
+    )
+
+    parser = argparse.ArgumentParser(
+        prog="omarchy-island",
+        description="CLI for Omarchy Island (IPC, Live Activities, timers, panel, setup).",
+        parents=[dry_run_parent],
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_open = sub.add_parser(
+        "open",
+        parents=[dry_run_parent],
+        help="Open an Island page, overlay, or module detail view",
+    )
+    p_open.add_argument(
+        "target",
+        nargs="?",
+        default="overview",
+        help=(
+            "Target: overview, calendar, weather, controls, controls:<section>, "
+            "notifications, downloads, now, timers, system, themes, wallpapers, "
+            "settings, agent-limits, t3, herdr, openbot"
+        ),
+    )
+
+    sub.add_parser("toggle", parents=[dry_run_parent], help="Toggle pinned Island popup")
+    sub.add_parser("close", parents=[dry_run_parent], help="Close Island popup")
+
+    p_status = sub.add_parser("status", parents=[dry_run_parent], help="Query Island status")
+    p_status.add_argument("--full", action="store_true", help="Return full Island IPC state")
+
+    p_dnd = sub.add_parser("dnd", parents=[dry_run_parent], help="Control Do Not Disturb")
+    p_dnd.add_argument(
+        "action",
+        nargs="?",
+        default="status",
+        choices=["on", "off", "toggle", "status"],
+        help="DND action (default: status)",
+    )
+
+    p_timer = sub.add_parser("timer", parents=[dry_run_parent], help="Control countdown timer")
+    timer_sub = p_timer.add_subparsers(dest="timer_cmd", required=True)
+    p_timer_start = timer_sub.add_parser("start", parents=[dry_run_parent], help="Start timer")
+    p_timer_start.add_argument(
+        "duration",
+        type=parse_duration_seconds,
+        help="Duration (e.g. 30, 5m, 1h30m, 00:05:00)",
+    )
+    p_timer_start.add_argument("--label", default="", help="Optional timer label")
+    timer_sub.add_parser("pause", parents=[dry_run_parent], help="Pause running timer")
+    timer_sub.add_parser("reset", parents=[dry_run_parent], help="Reset timer")
+
+    p_pomo = sub.add_parser("pomodoro", parents=[dry_run_parent], help="Control Pomodoro")
+    pomo_sub = p_pomo.add_subparsers(dest="pomo_cmd", required=True)
+    pomo_sub.add_parser("start", parents=[dry_run_parent], help="Start/resume Pomodoro")
+    pomo_sub.add_parser("skip", parents=[dry_run_parent], help="Skip current Pomodoro phase")
+
+    p_sw = sub.add_parser("stopwatch", parents=[dry_run_parent], help="Control stopwatch")
+    sw_sub = p_sw.add_subparsers(dest="sw_cmd", required=True)
+    sw_sub.add_parser("toggle", parents=[dry_run_parent], help="Start or pause stopwatch")
+
+    p_act = sub.add_parser("activity", parents=[dry_run_parent], help="Manage Live Activities (Now)")
+    act_sub = p_act.add_subparsers(dest="activity_cmd", required=True)
+
+    p_act_upsert = act_sub.add_parser(
+        "upsert",
+        parents=[dry_run_parent],
+        help="Create or replace a live activity (progress strictly 0..1)",
+    )
+    p_act_upsert.add_argument("id", type=validate_activity_id, help="Activity ID ([a-zA-Z0-9._:-]{1,64})")
+    add_activity_flags(p_act_upsert, require_title=True)
+
+    p_act_update = act_sub.add_parser(
+        "update",
+        parents=[dry_run_parent],
+        help="Partially update an existing live activity",
+    )
+    p_act_update.add_argument("id", type=validate_activity_id, help="Activity ID ([a-zA-Z0-9._:-]{1,64})")
+    add_activity_flags(p_act_update, require_title=False)
+
+    p_act_dismiss = act_sub.add_parser("dismiss", parents=[dry_run_parent], help="Dismiss a live activity")
+    p_act_dismiss.add_argument("id", type=validate_activity_id, help="Activity ID")
+    act_sub.add_parser("clear", parents=[dry_run_parent], help="Clear all live activities")
+    act_sub.add_parser("list", parents=[dry_run_parent], help="List live activities as JSON")
+
+    p_panel = sub.add_parser("panel", parents=[dry_run_parent], help="Switch Island whole-panel mode")
+    p_panel.add_argument("mode", choices=["on", "off"], help="Enable or disable Island panel")
+
+    p_ind = sub.add_parser("indicators", parents=[dry_run_parent], help="Configure Island bar indicators")
+    p_ind.add_argument("mode", choices=["on", "off"], help="Enable or disable Island indicators")
+
+    p_setup = sub.add_parser("setup", parents=[dry_run_parent], help="Forward to bin/setup")
+    p_setup.add_argument("setup_args", nargs=argparse.REMAINDER, help="Arguments forwarded to bin/setup")
+
+    return parser
+
+
+def main(argv_in: list[str] | None = None) -> int:
+    raw = list(sys.argv[1:] if argv_in is None else argv_in)
+    if raw and (raw[0] == "setup" or (len(raw) >= 2 and raw[0] == "--dry-run" and raw[1] == "setup")):
+        dry_run = raw[0] == "--dry-run"
+        setup_args = raw[2:] if dry_run else raw[1:]
+        argv = [str(BIN_DIR / "setup"), *setup_args]
+        if dry_run:
+            print(json.dumps(argv, ensure_ascii=False))
+            return 0
+        if not Path(argv[0]).exists():
+            print(f"Setup helper not found: {argv[0]}", file=sys.stderr)
+            return 127
+        try:
+            proc = subprocess.run(argv, shell=False, check=False)
+            return proc.returncode
+        except FileNotFoundError:
+            print(f"Command not found: {argv[0]}", file=sys.stderr)
+            return 127
+
+    parser = build_parser()
+    args = parser.parse_args(raw)
+    argv = build_argv(args)
+
+    if getattr(args, "dry_run", False):
+        print(json.dumps(argv, ensure_ascii=False))
+        return 0
+
+    try:
+        proc = subprocess.run(argv, shell=False, check=False)
+        return proc.returncode
+    except FileNotFoundError:
+        print(f"Command not found: {argv[0]}", file=sys.stderr)
+        return 127
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

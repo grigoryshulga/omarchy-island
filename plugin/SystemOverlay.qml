@@ -27,6 +27,23 @@ Item {
     || actions.find(action => action.id === focusedId)
     || actions[0]
   readonly property real preferredWidth: Style.space(408)
+  readonly property real tileFontSize: {
+    var colWidth = actionGrid.columns > 1 ? (actionGrid.width - actionGrid.columnSpacing) / 2 : actionGrid.width
+    if (colWidth <= 0) return Design.type.label
+    var maxLabelWidth = 0
+    for (var i = 0; i < root.actions.length; i++) {
+      var singleSpan = !(i === root.actions.length - 1 && root.actions.length % actionGrid.columns === 1)
+      if (!singleSpan && actionGrid.columns > 1) continue
+      var w = tileMetrics.advanceWidth(root.strings.t("system." + root.actions[i].id))
+      if (w > maxLabelWidth) maxLabelWidth = w
+    }
+    var chrome = Design.gap.medium * 2 + keyMetrics.advanceWidth("8") + Design.gap.small + Style.font.icon + Style.spacing.controlGap + 4
+    var room = Math.max(1, colWidth - chrome)
+    if (maxLabelWidth <= room) return Design.type.label
+    return Math.max(Math.round(Design.type.label * 0.75), Math.floor(Design.type.label * room / maxLabelWidth))
+  }
+  FontMetrics { id: tileMetrics; font.family: Design.fontFamily; font.pixelSize: Design.type.label; font.weight: Font.DemiBold }
+  FontMetrics { id: keyMetrics; font.family: Design.fontFamily; font.pixelSize: Design.type.caption }
 
   signal backRequested()
   signal closeRequested()
@@ -153,6 +170,7 @@ Item {
       spacing: Design.gap.medium
 
       NavigationBackButton {
+        id: systemBack
         objectName: "systemBack"
         property bool islandTabOnly: true
         strings: root.strings
@@ -164,7 +182,7 @@ Item {
       PlainText {
         objectName: "systemHeroTitle"
         Layout.fillWidth: true
-        Layout.topMargin: root.confirmation ? Style.space(112) : Style.space(72)
+        Layout.topMargin: root.confirmation ? Style.space(72) + systemBack.implicitHeight + contentColumn.spacing : Style.space(72)
         horizontalAlignment: Text.AlignHCenter
         typeRole: "section"
         wrapMode: Text.Wrap
@@ -198,6 +216,7 @@ Item {
             Layout.preferredHeight: Math.max(implicitHeight, Style.space(40))
             leftAlign: true
             focusable: true
+            fontSize: root.tileFontSize
             feedback: root.feedback
             iconText: modelData.icon
             text: root.strings.t("system." + modelData.id)

@@ -18,6 +18,12 @@ Item {
   property var execute:function(argv){Util.execArgv(argv)}
   property var focusedScreen:function(){return Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""}
   function openLink(raw) {var url=Security.safeExternalUrl(raw);if(url) execute(["xdg-open",url])}
+  property bool sessionLocked: false
+  property bool suppressFullscreenToasts: true
+  property var isScreenFullscreen: null
+  signal keyboardRequested()
+  signal historyRequested()
+  onSessionLockedChanged: if (sessionLocked) { latest = null; toastKeys = [] }
   property var entries: []
   readonly property string sessionKey: clock().toString(36)
   property var refs: ({})
@@ -56,11 +62,13 @@ Item {
     entries = [row].concat(rest)
     if (entries.length > Store.LIVE_LIMIT) archive(entries[entries.length-1].key, "expired")
     pruneHistory()
-    if (mutedSources.indexOf(Model.source(row)) < 0 && !doNotDisturb) {
+    const screen=focusedScreen()
+    const fullscreenSuppressed=row.urgency!==2 && suppressFullscreenToasts && typeof isScreenFullscreen==="function" && !!isScreenFullscreen(screen)
+    const suppressToast=sessionLocked || fullscreenSuppressed
+    if (mutedSources.indexOf(Model.source(row)) < 0 && !doNotDisturb && !suppressToast) {
       if (replacing) {
         if (latest && latest.key===key) latest=row
       } else {
-        const screen=focusedScreen()
         const consecutive=latest && screen===targetScreen && Model.source(latest)===Model.source(row)
           && row.urgency===latest.urgency && row.ts>=lastToastArrival && row.ts-lastToastArrival<=0.8
         toastKeys=consecutive ? toastKeys.slice(-99).concat([key]) : [key]
@@ -147,6 +155,7 @@ Item {
     doNotDisturb=!!value
     if (doNotDisturb) { latest=null; toastKeys=[] }
     if (host && host.indicators) host.indicators.announceMode("dnd",doNotDisturb)
+    IpcRegistry.call("omarchy.indicators", "refresh", [])
     saveSoon.restart()
   }
   function actions(row) {
@@ -163,6 +172,22 @@ Item {
     var a = (n.actions || []).find(function(a) { return a.identifier === identifier })
     if (!a) return false
     a.invoke(); archive(row.key, "activated"); return true
+  }
+  function invokeNotificationAction(index) {
+    if (!allowed) return false
+    var entry = entries[0]
+    var n = Number(index)
+    if (!entry || !isFinite(n) || Math.floor(n) !== n || n < 1) return false
+    var idx = n - 1
+    var codes = String(entry.codes || "").split(" ").filter(function(c) { return c !== "" })
+    if (idx < codes.length) { copyCode(entry, codes[idx]); return true }
+    idx -= codes.length
+    var execList = Security.parseExecActions(entry.execActions) || []
+    if (idx < execList.length) { execAction(entry, idx); return true }
+    idx -= execList.length
+    var actionList = actions(entry).filter(function(a) { return a.id !== "default" })
+    if (idx < actionList.length) return invoke(entry, actionList[idx].id)
+    return false
   }
   function activate(row) {
     if(!allowed) return
@@ -269,9 +294,12 @@ Item {
     function count(): string { return String(root.entries.length) }
     function dismissAll(): string { root.clear(); return "ok" }
     function clearHistory(): string { root.clearHistory(); return "ok" }
-    function dismissOne(): string { if (root.entries[0]) root.remove(root.entries[0].key); return "ok" }
-    function invokeLast(): string { if (root.entries[0]) root.activate(root.entries[0]); return "ok" }
+    function dismissOne(): string { if (root.entries[0]) { root.archive(root.entries[0].key, "dismissed"); return "ok" } return "none" }
+    function invokeLast(): string { if (root.entries[0]) { root.activate(root.entries[0]); return "ok" } return "none" }
     function act(): string { return invokeLast() }
+    function invokeAction(index: int): string { return root.invokeNotificationAction(index) ? "ok" : "none" }
+    function keyboard(): string { root.keyboardRequested(); return "ok" }
+    function showHistory(): string { root.historyRequested(); return "ok" }
     function dismiss(summary: string): string { root.allEntries.slice().forEach(function(r) { if(r.summary.indexOf(summary)>=0) root.remove(r.key) }); return "ok" }
     function probe(): string { return JSON.stringify({session:root.sessionKey,stateLoaded:root.loaded,count:root.allEntries.length, live:root.entries.length, muted:root.mutedSources.length, dnd:root.doNotDisturb, player:root.host && root.host.player ? root.host.player.identity:"",playing:root.host ? root.host.playing : false,audioLevel:root.host ? root.host.audioLevel : 0,audioFailed:root.host ? root.host.audioFailed : false,error:root.error}) }
   }

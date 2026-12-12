@@ -6,6 +6,9 @@ const entries = layout.catalog(catalog.ordered('indicator'));
 const defaults = layout.layout(entries);
 assert.deepEqual(defaults.filter(r => r.side === 'left').map(r => r.id),
   ['module:battery', 'module:t3', 'module:herdr', 'module:openbot', 'module:agentLimits', 'recording', 'remote']);
+assert.ok(defaults.some(r => r.id === 'passwordlessSudo'));
+assert.ok(defaults.some(r => r.id === 'passwordlessLogin'));
+assert.ok(entries.some(r => r.id === 'keyboardLayout') && !defaults.some(r => r.id === 'keyboardLayout'));
 assert.equal(layout.valid(defaults), true);
 assert.equal(entries.find(e => e.id === "module:weather").pageIndex, 3);
 assert.ok(!defaults.some(r => r.id === "module:weather"));

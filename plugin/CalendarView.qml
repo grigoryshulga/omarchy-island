@@ -151,9 +151,12 @@ Item {
         objectName: "calendarSettings"
         anchors.right: parent.right
         anchors.verticalCenter: currentDate.verticalCenter
+        compact: true
         iconText: "󰒓"
         tooltipText: root.strings.t("calendar.settings")
-        horizontalPadding:Design.gap.small
+        horizontalPadding: 0
+        implicitWidth: Design.compactControlHeight
+        implicitHeight: Design.compactControlHeight
         radius: Design.controlRadius
         focusable: true
         onClicked: {root.pulseFrom(settingsButton);root.settingsRequested()}
@@ -249,7 +252,7 @@ Item {
               intensity: 3.8
             }
           }
-          Rectangle {anchors.bottom:parent.bottom;anchors.bottomMargin:2;anchors.horizontalCenter:parent.horizontalCenter;width:4;height:4;radius:2;visible:root.markedDays.indexOf(dayButton.modelData.key)>=0;color:dayButton.modelData.today ? Design.onAccent : Design.accent}
+          Rectangle {anchors.bottom:parent.bottom;anchors.bottomMargin:Design.gap.micro;anchors.horizontalCenter:parent.horizontalCenter;width:Style.space(4);height:width;radius:Style.cornerRadius>0 ? width/2 : 0;visible:root.markedDays.indexOf(dayButton.modelData.key)>=0;color:dayButton.modelData.today ? Design.onAccent : Design.accent}
           focusable: true
           onClicked: { root.pulseFrom(dayButton); root.selectDay(modelData) }
         }

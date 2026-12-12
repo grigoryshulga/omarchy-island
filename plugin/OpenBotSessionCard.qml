@@ -5,6 +5,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "OpenBotModel.js" as OpenBot
 import "Security.js" as Security
+import "DesignTokens.js" as Tokens
 
 ContainerSurface {
   id:root
@@ -37,7 +38,7 @@ ContainerSurface {
     return t ? t.charAt(0).toUpperCase() : "󰚩"
   }
   readonly property color avatarFill:avatarHue>=0 ? Qt.hsla(avatarHue/360,0.55,0.48,0.22) : Design.hover
-  readonly property color avatarInk:avatarHue>=0 ? Qt.hsla(avatarHue/360,0.65,0.72,1.0) : Design.secondaryText
+  readonly property color avatarInk:avatarHue>=0 ? Design.color(Tokens.readable(Qt.hsla(avatarHue/360,0.65,0.55,1.0),Tokens.opaque(avatarFill,Design.surface),4.5)) : Design.secondaryText
   readonly property var statusIcon:working ? workingIcon : stateIcon
   readonly property bool islandSpotlightSurface:true
   readonly property var viewport: {
@@ -150,7 +151,7 @@ ContainerSurface {
           }
           Item {
             Layout.fillWidth:true;Layout.minimumWidth:0
-            implicitHeight:titleLabel.implicitHeight+Style.space(4)
+            implicitHeight:titleLabel.implicitHeight+Design.gap.tight
             PlainText {
               id:titleLabel;objectName:"openbotSessionTitle"
               anchors.left:parent.left;anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter

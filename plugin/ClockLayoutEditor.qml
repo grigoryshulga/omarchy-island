@@ -67,19 +67,19 @@ Column {
   Row {
     width:parent.width;spacing:Design.gap.small
     layoutDirection:Commons.I18n.rightToLeft ? Qt.RightToLeft : Qt.LeftToRight
-    PlainText {width:Math.max(0,parent.width-orientation.width-reset.width-2*parent.spacing);text:root.strings.t("clock.title");typeRole:"settingsHeading";wrapMode:Text.Wrap;Accessible.role:Accessible.Heading}
+    PlainText {anchors.verticalCenter:parent.verticalCenter;width:Math.max(0,parent.width-orientation.width-reset.width-2*parent.spacing);text:root.strings.t("clock.title");typeRole:"settingsHeading";wrapMode:Text.Wrap;Accessible.role:Accessible.Heading}
     FeedbackButton {
-      id:orientation;objectName:"clockOrientation";iconSize:fontSize;iconText:root.vertical ? "↕" : "↔";compact:true;focusable:true
+      id:orientation;objectName:"clockOrientation";anchors.verticalCenter:parent.verticalCenter;iconSize:fontSize;iconText:root.vertical ? "↕" : "↔";compact:true;focusable:true
       tooltipText:root.strings.t(root.vertical ? "clock.vertical" : "clock.horizontal")
       onClicked:{root.closeEditors();root.vertical=!root.vertical}
     }
     FeedbackButton {
-      id:reset;objectName:"clockReset";iconSize:fontSize;iconText:"↺";compact:true;focusable:true
+      id:reset;objectName:"clockReset";anchors.verticalCenter:parent.verticalCenter;iconSize:fontSize;iconText:"↺";compact:true;focusable:true
       tooltipText:root.strings.t("clock.reset")
       onClicked:{root.selectedId="clock";root.settingRequested("clockLayout",null)}
     }
   }
-  Rectangle {
+  ContainerSurface {
     width:parent.width;height:preview.height+2*Design.gap.large
     radius:Design.cardRadius;color:Design.raised
     Flickable {
@@ -102,6 +102,7 @@ Column {
       }
       Item {
         id:stage
+        y:Math.max(0,(preview.height-height)/2)
         width:root.vertical ? preview.width : Math.max(preview.width,clockText.implicitWidth+2*Math.max(left.implicitWidth,right.implicitWidth)+Style.space(40))
         height:root.vertical ? left.implicitHeight+clockButton.height+right.implicitHeight+Style.space(32) : Style.space(42)
         ClockIndicatorStrip {
@@ -167,7 +168,7 @@ Column {
       FeedbackButton {objectName:"clockMoveBack";visible:!!root.selectedRow;iconSize:fontSize;iconText:root.vertical ? "↑" : "←";compact:true;focusable:true;tooltipText:root.strings.t("clock.previous");onClicked:root.move(-1)}
       FeedbackButton {objectName:"clockMoveForward";visible:!!root.selectedRow;iconSize:fontSize;iconText:root.vertical ? "↓" : "→";compact:true;focusable:true;tooltipText:root.strings.t("clock.next");onClicked:root.move(1)}
       FeedbackButton {objectName:"clockSwitchSide";visible:!!root.selectedRow;iconSize:fontSize;iconText:"⇄";compact:true;focusable:true;tooltipText:root.strings.t("clock.switchSide");onClicked:root.save(ClockLayout.move(root.elements,root.selectedId,root.side==="left" ? "right" : "left",""))}
-      FeedbackButton {objectName:"clockRemove";visible:!!root.selectedRow;iconSize:fontSize;iconText:"×";compact:true;focusable:true;tooltipText:root.strings.t("clock.remove");onClicked:root.remove()}
+      FeedbackButton {objectName:"clockRemove";visible:!!root.selectedRow;iconSize:fontSize;iconText:"󰅖";compact:true;focusable:true;tooltipText:root.strings.t("clock.remove");onClicked:root.remove()}
     }
   }
   DesignTextField {

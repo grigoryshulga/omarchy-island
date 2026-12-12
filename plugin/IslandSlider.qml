@@ -20,7 +20,7 @@ FocusScope {
     Accessible.description: root.accessibleDescription
     LayoutMirroring.enabled: root.mirrored
   }
-  BorderSurface {anchors.fill:parent;color:"transparent";borderSpec:Border.controlSpec("focus",Design.text,Design.accent);radius:Design.cardRadius;visible:root.activeFocus}
+  BorderSurface {anchors.fill:parent;color:"transparent";borderSpec:Border.controlSpec("focus",Design.text,Design.accent);radius:Design.controlRadius;visible:root.activeFocus}
   property QtObject bar: null
   property real value: 0
   property real minimum: 0

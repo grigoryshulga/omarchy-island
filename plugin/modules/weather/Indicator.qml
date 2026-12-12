@@ -46,7 +46,7 @@ Island.ModuleView {
       Layout.alignment:Qt.AlignCenter
       Layout.maximumWidth:root.presentation.vertical ? root.presentation.barSize-Style.space(4) : Infinity
       text:root.temperatureText+(root.stale ? " ·" : "")
-      typeRole:"bar";color:Island.Design.barText
+      typeRole:"bar";color:root.presentation.bar ? root.presentation.bar.barForeground : Island.Design.barText
       font.family:root.presentation.bar ? root.presentation.bar.fontFamily : Style.font.family
     }
   }

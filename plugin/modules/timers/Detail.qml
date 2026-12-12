@@ -39,7 +39,8 @@ Island.ModuleView {
   function focusActivity(navigation) {
     editingPlan=false
     var target = presentation.activityTarget
-    if (target && Time.modes.includes(target.mode)) mode = target.mode
+    if (target && (target.tab === "world" || target.mode === "world")) mode = "world"
+    else if (target && Time.modes.includes(target.mode)) mode = target.mode
     navigation.focusItem(mode==="world" ? tabs.itemAt(3) : editableDuration && !target ? duration : primary)
     return true
   }
@@ -65,7 +66,7 @@ Island.ModuleView {
           tooltipText:root.t(modelData)
           Accessible.name:tooltipText
           Column {
-            id:tabLabel; anchors.centerIn:parent; width:parent.width
+            id:tabLabel; anchors.centerIn:parent; width:Math.max(0,parent.width-2*Island.Design.gap.tight)
             Island.PlainText {
               width:parent.width; horizontalAlignment:Text.AlignHCenter
               text:Time.glyphs[tab.modelData]; color:tab.selected ? Island.Design.selectedText : Island.Design.secondaryText
@@ -105,7 +106,7 @@ Island.ModuleView {
       }
       onLoaded:Qt.callLater(function(){if(item) item.focusFirst()})
     }
-    Rectangle {
+    Island.ContainerSurface {
       visible:root.mode!=="world" && !root.editingPlan
       Layout.fillWidth:true
       implicitHeight:readout.implicitHeight + meter.implicitHeight + 3*Island.Design.gap.medium

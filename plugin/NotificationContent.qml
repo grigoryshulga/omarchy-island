@@ -9,6 +9,7 @@ import "Model.js" as Model
 ColumnLayout {
   id:root
   objectName:"notificationContent"
+  spacing:Design.gap.small
   required property var service
   required property var strings
   property bool expanded:false
@@ -21,13 +22,16 @@ ColumnLayout {
   property string alertKind:""
   property bool radialBraille:true
   property var externalFeedback:null
-  property real pageHeight:520
+  property real pageHeight:Style.space(520)
   readonly property bool compactNotifications:!expanded && !hovering && alertKind==="notification"
   property bool historyOpen:false
+  property var activityTarget:null
+  onActivityTargetChanged: if (activityTarget && activityTarget.tab === "history") historyOpen = true
   property var notificationIcon:null
   readonly property int toastCount:compactNotifications && service && ("toastCount" in service) ? service.toastCount : 0
   signal expandRequested()
   signal detailsRequested()
+  signal closeRequested()
   onExpandedChanged:if(!expanded) historyOpen=false
   onDetailOpenChanged:if(!detailOpen) historyOpen=false
   readonly property var rows: service ? (historyOpen && expanded ? service.historyEntries : service.activeEntries) : []
@@ -47,6 +51,7 @@ ColumnLayout {
   ListModel {id:groupItems}
   RowLayout {
     Layout.fillWidth:true
+    spacing:Design.gap.small
     visible:(root.expanded || (root.hovering && root.overviewSize==="minimal")) && !root.detailOpen
     SectionLink {
       objectName:"notificationsOpenDetails";Layout.fillWidth:true
@@ -58,6 +63,7 @@ ColumnLayout {
   }
   RowLayout {
     Layout.fillWidth: true
+    spacing: Design.gap.small
     visible: root.expanded && root.detailPage==="notifications"
     FeedbackButton {
       id:activeTab
@@ -80,6 +86,7 @@ ColumnLayout {
   }
   RowLayout {
     Layout.fillWidth: true
+    spacing: Design.gap.small
     visible: root.detailPage==="notifications" && root.rows.length > 0 && !root.compactNotifications && (root.expanded || root.hovering || root.alertKind === "notification")
     PlainText { objectName: "notificationCount"; visible: root.rows.length > 0; Layout.fillWidth: true; text: root.strings.tn("notifications", root.rows.length).arg(Commons.I18n.formatNumber(root.rows.length)); color: Design.secondaryText; typeRole:"caption" }
     FeedbackButton {
@@ -122,7 +129,7 @@ ColumnLayout {
     Column {
       id: cards
       width: scroll.availableWidth
-      spacing: Style.space(root.compactNotifications ? 4 : 8)
+      spacing: root.compactNotifications ? Design.gap.tight : Design.gap.small
       Repeater {
         id:notificationGroups
         model: groupItems
@@ -141,6 +148,7 @@ ColumnLayout {
           visible: group.positions[0] < limit
           onExpandRequested: root.expanded ? root.detailsRequested() : root.expandRequested()
           onBatchRequested:root.detailsRequested()
+          onActivated: root.closeRequested()
         }
       }
       PlainText {
@@ -149,8 +157,8 @@ ColumnLayout {
         text: root.strings.tn("more",Math.max(0,root.rows.length-3)).arg(Commons.I18n.formatNumber(Math.max(0,root.rows.length-3)))
         color: Design.secondaryText
         horizontalAlignment: Text.AlignHCenter
-        topPadding: Style.space(4)
-        bottomPadding: Style.space(4)
+        topPadding: Design.gap.tight
+        bottomPadding: Design.gap.tight
       }
       Column {
         objectName: "notificationsEmpty"

@@ -10,7 +10,7 @@ export default {
   indicatorIcon:"󰧑",
   order:{overview:10,indicator:20,settings:20},
   id: "agentLimits", titleKey: "limits.title", state: "AgentLimitsState.qml",
-  settingsSection: "limits",
+  settingsSection: "agents",
   overview: "modules/agent-limits/Overview.qml", indicator: "modules/agent-limits/Indicator.qml",
   overviewSizes: ["compact", "standard"],
   defaults: {agentLimitsEnabled:false, agentLimitsPins:[], agentLimitsMode:"combined",

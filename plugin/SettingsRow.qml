@@ -18,7 +18,9 @@ Item {
   readonly property string key:spec.key
   readonly property bool delay:spec.type==="delay"
   readonly property bool percent:spec.type==="percent"
-  readonly property bool numeric:delay || percent
+  readonly property bool duration:spec.type==="duration"
+  readonly property bool minutes:spec.type==="minutes"
+  readonly property bool numeric:delay || percent || duration || minutes
   readonly property bool dependent:!!spec.dependsOn
   readonly property bool available:!spec.fixed && (!dependent || Settings.get(settings,spec.dependsOn))
   readonly property bool stacked:spec.type==="choice" && title.implicitWidth+choiceWidth+Design.gap.large>content.width
@@ -29,7 +31,7 @@ Item {
   enabled:available
   opacity:available ? 1 : Design.disabledOpacity
 
-  FontMetrics {id:metrics;font.family:Design.fontFamily;font.pixelSize:Style.font.body}
+  FontMetrics {id:metrics;font.family:Design.fontFamily;font.pixelSize:Design.type.body}
   Item {
     id:content
     anchors.left:parent.left;anchors.right:parent.right
@@ -64,7 +66,13 @@ Item {
       visible:root.numeric
       x:Commons.I18n.rightToLeft ? 0 : content.width-width
       anchors.verticalCenter:title.verticalCenter
-      text:root.percent ? Commons.I18n.formatNumber(Settings.get(root.settings,root.key))+"%" : root.strings.t("settings.milliseconds").arg(Commons.I18n.formatNumber(Settings.get(root.settings,"hoverDelay")))
+      text: {
+        var val = Settings.get(root.settings, root.key)
+        if (root.percent) return Commons.I18n.formatNumber(val) + "%"
+        if (root.duration) return root.strings.t("settings.seconds").arg(Commons.I18n.formatNumber(Math.round(val / 100) / 10))
+        if (root.minutes) return val <= 0 ? root.strings.t("settings.option.auto") : root.strings.t("settings.minutes").arg(Commons.I18n.formatNumber(val))
+        return root.strings.t("settings.milliseconds").arg(Commons.I18n.formatNumber(val))
+      }
       color:Design.secondaryText;typeRole:"caption"
     }
     DesignDropdown {
@@ -75,7 +83,7 @@ Item {
       y:root.stacked ? title.height+Design.gap.small : (content.height-height)/2
       width:root.stacked ? content.width : root.choiceWidth
       value:root.choiceValue
-      options:visible ? root.choiceValues.filter(function(value){return root.key!=="openingPage" || value!=="overview" || Settings.get(root.settings,"overviewEnabled")}).map(function(value){return {value:value,label:root.strings.t(root.choiceLabelPrefix+value)}}) : []
+      options:visible ? root.choiceValues.filter(function(value){return root.key!=="openingPage" || value!=="overview" || Settings.get(root.settings,"overviewEnabled")}).map(function(value){return {value:value,label:root.strings.t(root.choiceLabelPrefix+(value==="" ? "auto" : value))}}) : []
       Accessible.name:title.text
       showLabel:false
       onChanged:value=>{
@@ -93,7 +101,10 @@ Item {
       y:title.height+Design.gap.small
       width:content.width
       value:root.numeric ? Settings.get(root.settings,root.key) : 0
-      minimum:0;maximum:root.percent ? 100 : 1000;step:root.percent ? 5 : 20;integer:true
+      minimum:root.duration ? 1000 : 0
+      maximum:root.percent ? 100 : root.duration ? 15000 : root.minutes ? 120 : 1000
+      step:root.percent ? 5 : root.duration ? 500 : root.minutes ? 5 : 20
+      integer:true
       onMoved:value=>root.settingRequested(root.key,Math.round(value))
     }
   }

@@ -7,3 +7,11 @@ hl.layer_rule({
   -- Do not blur the transparent area outside the card.
   ignore_alpha = 0.05,
 })
+
+-- Open Island settings floating and centered on its monitor.
+hl.window_rule({
+  name = "omarchy-island-settings",
+  match = { initial_class = "^org[.]quickshell$", initial_title = "^(Island settings|Настройки острова)$" },
+  float = true,
+  center = true,
+})

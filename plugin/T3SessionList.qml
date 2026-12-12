@@ -69,7 +69,7 @@ Column {
     implicitHeight:Math.max(headingContent.implicitHeight,sectionTitle.implicitHeight)
     SectionLink {
       id:sectionTitle;objectName:"t3OpenDetails"
-      anchors.left:parent.left
+      anchors.left:parent.left;anchors.verticalCenter:parent.verticalCenter
       width:Math.max(0,parent.width-headingContent.implicitWidth-(headingContent.implicitWidth>0 ? Design.gap.small : 0))
       focusable:root.expanded && root.summaryMode;feedback:root.feedback
       title:"T3 Code";detail:root.summaryMode ? "" : Commons.I18n.formatNumber(root.rows.length)
@@ -78,7 +78,7 @@ Column {
     Flow {
       id:headingContent
       objectName:"t3SummaryHeading"
-      anchors.right:parent.right
+      anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter
       width:Math.max(0,parent.width-sectionTitle.implicitWidth-Design.gap.small)
       layoutDirection:Qt.RightToLeft
       spacing:Design.gap.small

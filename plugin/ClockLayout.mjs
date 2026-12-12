@@ -8,7 +8,10 @@ export const builtins = [
   {id:"microphone",setting:"indicatorMicrophone",titleKey:"indicator.microphoneMuted",icon:"󰍭",side:"right"},
   {id:"dnd",setting:"indicatorDnd",titleKey:"dnd",icon:"󰂛",side:"right"},
   {id:"nightLight",setting:"indicatorNightLight",titleKey:"indicator.nightLight",icon:"󰔎",side:"right"},
-  {id:"stayAwake",setting:"indicatorStayAwake",titleKey:"indicator.stayAwake",icon:"",side:"right"}
+  {id:"stayAwake",setting:"indicatorStayAwake",titleKey:"indicator.stayAwake",icon:"",side:"right"},
+  {id:"passwordlessSudo",titleKey:"indicator.passwordlessSudo",icon:"󰟵",side:"right"},
+  {id:"passwordlessLogin",titleKey:"indicator.passwordlessLogin",icon:"",side:"right"},
+  {id:"keyboardLayout",titleKey:"indicator.keyboardLayout",icon:"󰌌",side:"right",defaultVisible:false}
 ];
 export function catalog(definitions) {
   return definitions.filter(function(entry){return !!entry.indicator}).map(function(entry){

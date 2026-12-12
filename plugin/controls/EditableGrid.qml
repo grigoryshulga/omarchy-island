@@ -456,7 +456,12 @@ ColumnLayout {
     }
     parent:root
     x:Math.max(0,Math.min(root.width-width,root.menuPoint.x))
-    y:root.menuPoint.y
+    y: {
+      var below=root.menuPoint.y
+      var above=root.menuPoint.y - root.rowHeight - height
+      var limit=Math.max(root.height,grid.implicitHeight)
+      return Math.max(0, (below+height<=limit || above<0) ? Math.min(below, Math.max(0, limit-height)) : above)
+    }
     margins:0
     width:Math.min(root.width,Style.space(280));padding:Island.Design.gap.small
     focus:true

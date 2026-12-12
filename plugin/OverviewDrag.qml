@@ -16,6 +16,7 @@ Item {
   property real offsetY:0
   property real markerY:0
   readonly property bool dragging:dragKey!==""
+  readonly property bool pointerInside:pointer.x>=0 && pointer.x<=viewport.width && pointer.y>=0 && pointer.y<=viewport.height
   signal moved(string key,string beforeKey)
   clip:true
   function cancel(){dragKey="";beforeKey="";offsetY=0}
@@ -43,7 +44,7 @@ Item {
   }
   function finish() {
     if(!dragging) return
-    var key=dragKey,before=beforeKey,inside=pointer.x>=0 && pointer.x<=viewport.width && pointer.y>=0 && pointer.y<=viewport.height
+    var key=dragKey,before=beforeKey,inside=pointerInside
     cancel()
     if(inside) moved(key,before)
   }
@@ -59,7 +60,7 @@ Item {
   }
   Rectangle {
     objectName:"overviewDropMarker"
-    visible:root.dragging
+    visible:root.dragging && root.pointerInside
     x:root.content.mapToItem(root,0,0).x
     y:root.content.mapToItem(root,0,root.markerY).y-height/2
     width:root.content.width;height:Math.max(2,Style.space(3))

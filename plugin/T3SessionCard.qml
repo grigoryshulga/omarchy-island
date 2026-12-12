@@ -124,7 +124,7 @@ ContainerSurface {
             opacity:1
             borderSpec:Border.none()
             text:"";tooltipText:root.strings.t("t3.open");Accessible.name:root.row.title
-            implicitHeight:titleLabel.implicitHeight+Style.space(4)
+            implicitHeight:titleLabel.implicitHeight+Design.gap.tight
             horizontalPadding:Design.gap.small;verticalPadding:Design.gap.micro
             focusable:root.expanded;feedback:root.feedback;onClicked:root.bridge.openThread(root.row.id)
             Rectangle {

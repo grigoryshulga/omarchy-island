@@ -13,6 +13,7 @@ Island.ModulePage {
     externalFeedback:root.presentation.feedback;showBack:true
     active:root.presentation.active;radialBraille:root.presentation.radialBraille
     onBackRequested:root.presentation.goBack()
+    onSettingsRequested:root.presentation.openSettings("weather")
     onTemperatureUnitRequested:value=>root.settingRequested("weatherTemperatureUnit",value)
   }
 }

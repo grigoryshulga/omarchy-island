@@ -124,3 +124,28 @@ const sanitized = plain(model.normalize({
   }
 }));
 assert.deepEqual(sanitized.positions, {audio: {column: 3, row: 0}});
+
+// Opt-in built-in quick actions remain absent from default tiles and survive persistence.
+const expectedActions = [
+  'clipboard', 'emojis', 'screenshot', 'ocr', 'colorPicker',
+  'themes', 'wallpapers', 'speedtest', 'diskSpeedtest', 'wifiQr', 'omarchyMenu'
+];
+assert.deepEqual(plain(model.actionDefaults), expectedActions);
+for (const action of expectedActions) {
+  assert.equal(initial.main.includes(action), false, action + ' must not clutter default main tiles');
+  assert.equal(initial.quick.includes(action), false, action + ' must not clutter default quick tiles');
+  assert.equal(initial.order.includes(action), false, action + ' must not clutter default order');
+  assert.equal(initial.favorites.includes(action), false, action + ' must not clutter default favorites');
+  assert.equal(model.safeKey(action), true, action + ' must be a safe key');
+}
+const withAction = plain(model.normalize({
+  main: ['audio', 'clipboard', 'themes'],
+  order: ['audio', 'clipboard', 'themes', 'bluetooth'],
+  favorites: ['clipboard', 'themes']
+}));
+assert.ok(withAction.main.includes('clipboard') && withAction.main.includes('themes'));
+assert.ok(withAction.order.includes('clipboard') && withAction.order.includes('themes'));
+assert.deepEqual(withAction.favorites, ['clipboard', 'themes']);
+const toggledAction = plain(model.toggle(withAction, 'clipboard'));
+assert.ok(toggledAction.hidden.includes('clipboard'));
+assert.ok(!model.tiles(toggledAction).some(t => t.key === 'clipboard'));

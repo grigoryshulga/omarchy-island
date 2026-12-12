@@ -1,0 +1,596 @@
+#!/usr/bin/env python3
+"""Reversible setup helper for Omarchy Island system integrations."""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HYPR_BEGIN = "-- >>> omarchy-island managed block >>>"
+HYPR_END = "-- <<< omarchy-island managed block <<<"
+
+THEMES_BINDS = """\
+-- Island Themes and Wallpapers bindings.
+hl.unbind("SUPER + CTRL + T")
+hl.unbind("SUPER + SHIFT + CTRL + SPACE")
+o.bind("SUPER + CTRL + T", "Island themes", "omarchy-shell island themes")
+o.bind("SUPER + SHIFT + CTRL + SPACE", "Island themes", "omarchy-shell island themes")
+
+hl.unbind("SUPER + CTRL + SPACE")
+hl.unbind("SUPER + CTRL + W")
+o.bind("SUPER + CTRL + SPACE", "Island wallpapers", "omarchy-shell island wallpapers")
+o.bind("SUPER + CTRL + W", "Island wallpapers", "omarchy-shell island wallpapers")
+"""
+
+MENU_OVERRIDES = {
+    "appearance.theme": {
+        "icon": "󰸌",
+        "label": "Theme",
+        "aliases": ["theme", "themes"],
+        "action": "omarchy-shell island themes",
+    },
+    "appearance.background": {
+        "icon": "",
+        "label": "Background",
+        "aliases": ["background", "wallpaper"],
+        "action": "omarchy-shell island wallpapers",
+    },
+}
+
+DICTATION_TOOLS = (
+    (
+        "hex",
+        ["hex", "settings", "get", "indicator_position"],
+        ["hex", "settings", "set", "indicator_position", "hidden"],
+        lambda val: ["hex", "settings", "set", "indicator_position", val],
+        "hidden",
+    ),
+    (
+        "voxtype",
+        ["voxtype", "config", "get", "osd.enabled"],
+        ["voxtype", "config", "set", "osd.enabled", "false"],
+        lambda val: ["voxtype", "config", "set", "osd.enabled", val],
+        "false",
+    ),
+    (
+        "superwhisper",
+        ["superwhisper", "audio", "get", "showRecordingIndicator"],
+        ["superwhisper", "audio", "set", "showRecordingIndicator", "false"],
+        lambda val: ["superwhisper", "audio", "set", "showRecordingIndicator", val],
+        "false",
+    ),
+)
+
+
+def strip_jsonc(raw: str) -> str:
+    """Strip // line comments, /* */ block comments, and trailing commas outside strings."""
+    out: list[str] = []
+    i = 0
+    n = len(raw)
+    in_string = False
+    while i < n:
+        ch = raw[i]
+        if in_string:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                i += 1
+                out.append(raw[i])
+            elif ch == '"':
+                in_string = False
+            i += 1
+        elif ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+        elif raw.startswith("//", i):
+            nl = raw.find("\n", i + 2)
+            i = n if nl < 0 else nl
+        elif raw.startswith("/*", i):
+            end = raw.find("*/", i + 2)
+            if end < 0:
+                raise ValueError("Unterminated block comment in JSONC")
+            i = end + 2
+        else:
+            out.append(ch)
+            i += 1
+    no_comments = "".join(out)
+
+    # Remove trailing commas before } or ] outside strings.
+    cleaned: list[str] = []
+    i = 0
+    n = len(no_comments)
+    in_string = False
+    while i < n:
+        ch = no_comments[i]
+        if in_string:
+            cleaned.append(ch)
+            if ch == "\\" and i + 1 < n:
+                i += 1
+                cleaned.append(no_comments[i])
+            elif ch == '"':
+                in_string = False
+            i += 1
+        elif ch == '"':
+            in_string = True
+            cleaned.append(ch)
+            i += 1
+        elif ch == ",":
+            j = i + 1
+            while j < n and no_comments[j].isspace():
+                j += 1
+            if j < n and no_comments[j] in ("}", "]"):
+                i += 1
+                continue
+            cleaned.append(ch)
+            i += 1
+        else:
+            cleaned.append(ch)
+            i += 1
+    return "".join(cleaned)
+
+
+def insert_missing_commas(text: str) -> str:
+    """Repair missing commas between adjacent JSONC object entries across newlines."""
+    lines = text.splitlines()
+    out: list[str] = []
+    for line in lines:
+        stripped = line.lstrip()
+        if out and stripped.startswith('"'):
+            prev_idx = len(out) - 1
+            while prev_idx >= 0 and not out[prev_idx].strip():
+                prev_idx -= 1
+            if prev_idx >= 0:
+                prev_trimmed = out[prev_idx].rstrip()
+                if prev_trimmed and prev_trimmed[-1] in ('}', ']', '"', 'e', 'l', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'):
+                    if not prev_trimmed.endswith((',', '{', '[')):
+                        out[prev_idx] = prev_trimmed + ","
+        out.append(line)
+    return "\n".join(out)
+
+
+def parse_jsonc(raw: str) -> dict:
+    stripped = strip_jsonc(raw).strip()
+    if not stripped:
+        return {}
+    try:
+        data = json.loads(stripped)
+    except json.JSONDecodeError:
+        data = json.loads(insert_missing_commas(stripped))
+    if not isinstance(data, dict):
+        raise ValueError("Expected top-level JSON object in omarchy-menu.jsonc")
+    return data
+
+
+def atomic_write(path: Path, content: str, mode: int = 0o644) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.tmp-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def ensure_state_dir(state_dir: Path) -> None:
+    state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(state_dir, 0o700)
+
+
+def backup_file(path: Path, state_dir: Path, label: str, stamp: str, dry_run: bool) -> str | None:
+    if not path.exists():
+        return None
+    dest = state_dir / f"{label}-{stamp}{path.suffix}"
+    if dry_run:
+        print(f"[dry-run] backup {path} -> {dest}")
+        return str(dest)
+    ensure_state_dir(state_dir)
+    atomic_write(dest, path.read_text(encoding="utf-8"), mode=0o600)
+    return str(dest)
+
+
+def load_state(state_file: Path) -> dict:
+    if not state_file.exists():
+        return {}
+    try:
+        data = json.loads(state_file.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_state(state_file: Path, state: dict, dry_run: bool) -> None:
+    if dry_run:
+        print(f"[dry-run] write state {state_file}")
+        return
+    ensure_state_dir(state_file.parent)
+    atomic_write(state_file, json.dumps(state, indent=2, ensure_ascii=False) + "\n", mode=0o600)
+
+
+def managed_hypr_block() -> str:
+    return "\n".join([
+        HYPR_BEGIN,
+        'do local path = (os.getenv("HOME") or "") .. "/.config/hypr/omarchy-island.lua"; local f = io.open(path, "r"); if f then f:close(); dofile(path) end end',
+        HYPR_END,
+    ])
+
+
+def upsert_hypr_block(content: str, block: str) -> str:
+    pattern = re.compile(re.escape(HYPR_BEGIN) + r".*?" + re.escape(HYPR_END), re.DOTALL)
+    if pattern.search(content):
+        return pattern.sub(lambda _m: block, content)
+    if content and not content.endswith("\n"):
+        content += "\n"
+    if content:
+        content += "\n"
+    return content + block + "\n"
+
+
+def remove_hypr_block(content: str) -> str:
+    pattern = re.compile(r"\n?" + re.escape(HYPR_BEGIN) + r".*?" + re.escape(HYPR_END) + r"\n?", re.DOTALL)
+    updated = pattern.sub("\n", content).strip("\n")
+    return (updated + "\n") if updated else ""
+
+
+def apply_hyprland(project: Path, home: Path, state_dir: Path, state: dict, themes_binds: bool, stamp: str, dry_run: bool) -> None:
+    hypr_dir = home / ".config/hypr"
+    island_lua = hypr_dir / "omarchy-island.lua"
+    hyprland_lua = hypr_dir / "hyprland.lua"
+    source_lua = (project / "hyprland/island.lua").read_text(encoding="utf-8").rstrip() + "\n"
+    if themes_binds:
+        source_lua = source_lua + "\n" + THEMES_BINDS
+
+    entry = state.setdefault("hyprland", {})
+    if "island_lua_existed" not in entry:
+        entry["island_lua_existed"] = island_lua.exists()
+        entry["island_lua_backup"] = backup_file(island_lua, state_dir, "omarchy-island", stamp, dry_run)
+    elif island_lua.exists():
+        backup_file(island_lua, state_dir, "omarchy-island-edit", stamp, dry_run)
+
+    if "hyprland_lua_existed" not in entry:
+        entry["hyprland_lua_existed"] = hyprland_lua.exists()
+        entry["hyprland_lua_backup"] = backup_file(hyprland_lua, state_dir, "hyprland", stamp, dry_run)
+    elif hyprland_lua.exists():
+        backup_file(hyprland_lua, state_dir, "hyprland-edit", stamp, dry_run)
+
+    existing_hypr = hyprland_lua.read_text(encoding="utf-8") if hyprland_lua.exists() else ""
+    new_hypr = upsert_hypr_block(existing_hypr, managed_hypr_block())
+
+    if dry_run:
+        print(f"[dry-run] write {island_lua} (themes_binds={themes_binds})")
+        print(f"[dry-run] update {hyprland_lua} with managed omarchy-island block")
+    else:
+        atomic_write(island_lua, source_lua, mode=0o644)
+        atomic_write(hyprland_lua, new_hypr, mode=0o644)
+    entry["enabled"] = True
+    entry["themes_binds"] = themes_binds
+
+
+def restore_hyprland(home: Path, state_dir: Path, state: dict, stamp: str, dry_run: bool) -> None:
+    entry = state.get("hyprland")
+    if not entry or not entry.get("enabled"):
+        return
+    hypr_dir = home / ".config/hypr"
+    island_lua = hypr_dir / "omarchy-island.lua"
+    hyprland_lua = hypr_dir / "hyprland.lua"
+
+    if hyprland_lua.exists():
+        backup_file(hyprland_lua, state_dir, "hyprland-restore", stamp, dry_run)
+        updated = remove_hypr_block(hyprland_lua.read_text(encoding="utf-8"))
+        if not entry.get("hyprland_lua_existed", True) and not updated.strip():
+            if dry_run:
+                print(f"[dry-run] remove {hyprland_lua}")
+            else:
+                hyprland_lua.unlink(missing_ok=True)
+        else:
+            if dry_run:
+                print(f"[dry-run] remove managed block from {hyprland_lua}")
+            else:
+                atomic_write(hyprland_lua, updated, mode=0o644)
+
+    backup_path = entry.get("island_lua_backup")
+    if entry.get("island_lua_existed") and backup_path and Path(backup_path).exists():
+        if dry_run:
+            print(f"[dry-run] restore {island_lua} from {backup_path}")
+        else:
+            atomic_write(island_lua, Path(backup_path).read_text(encoding="utf-8"), mode=0o644)
+    elif island_lua.exists():
+        if dry_run:
+            print(f"[dry-run] remove {island_lua}")
+        else:
+            island_lua.unlink(missing_ok=True)
+    entry["enabled"] = False
+    entry["themes_binds"] = False
+
+
+def apply_menu(home: Path, state_dir: Path, state: dict, stamp: str, dry_run: bool) -> None:
+    menu_file = home / ".config/omarchy/extensions/omarchy-menu.jsonc"
+    existed = menu_file.exists()
+    existing_data = parse_jsonc(menu_file.read_text(encoding="utf-8")) if existed else {}
+    if existed:
+        backup_file(menu_file, state_dir, "omarchy-menu", stamp, dry_run)
+
+    entry = state.setdefault("menu", {})
+    if not entry.get("enabled"):
+        entry["existed"] = existed
+        saved_originals: dict[str, dict] = {}
+        for key in MENU_OVERRIDES:
+            if key in existing_data:
+                saved_originals[key] = {"present": True, "value": existing_data[key]}
+            else:
+                saved_originals[key] = {"present": False}
+        entry["originals"] = saved_originals
+
+    merged = dict(existing_data)
+    for key, override in MENU_OVERRIDES.items():
+        merged[key] = override
+
+    if dry_run:
+        print(f"[dry-run] merge {', '.join(MENU_OVERRIDES)} into {menu_file}")
+    else:
+        atomic_write(menu_file, json.dumps(merged, indent=2, ensure_ascii=False) + "\n", mode=0o644)
+    entry["enabled"] = True
+
+
+def restore_menu(home: Path, state_dir: Path, state: dict, stamp: str, dry_run: bool) -> None:
+    entry = state.get("menu")
+    if not entry or not entry.get("enabled"):
+        return
+    menu_file = home / ".config/omarchy/extensions/omarchy-menu.jsonc"
+    if not menu_file.exists():
+        entry["enabled"] = False
+        return
+    backup_file(menu_file, state_dir, "omarchy-menu-restore", stamp, dry_run)
+    data = parse_jsonc(menu_file.read_text(encoding="utf-8"))
+    originals = entry.get("originals", {})
+    for key in MENU_OVERRIDES:
+        orig = originals.get(key, {"present": False})
+        if orig.get("present"):
+            data[key] = orig["value"]
+        else:
+            data.pop(key, None)
+
+    if not entry.get("existed") and not data:
+        if dry_run:
+            print(f"[dry-run] remove {menu_file}")
+        else:
+            menu_file.unlink(missing_ok=True)
+    else:
+        if dry_run:
+            print(f"[dry-run] restore original menu entries in {menu_file}")
+        else:
+            atomic_write(menu_file, json.dumps(data, indent=2, ensure_ascii=False) + "\n", mode=0o644)
+    entry["enabled"] = False
+
+
+def apply_dictation_osd(state: dict, dry_run: bool) -> None:
+    section = state.setdefault("dictation_osd", {})
+    for name, get_cmd, disable_cmd, _restore_fn, disabled_val in DICTATION_TOOLS:
+        if not shutil.which(name):
+            continue
+        prev = None
+        try:
+            res = subprocess.run(get_cmd, capture_output=True, text=True, timeout=5)
+            if res.returncode == 0 and res.stdout.strip():
+                prev = res.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        tool_state = section.setdefault(name, {})
+        if not tool_state.get("disabled_by_setup"):
+            tool_state["previous"] = prev
+            if prev == disabled_val:
+                tool_state["disabled_by_setup"] = False
+                continue
+        elif prev == disabled_val:
+            continue
+        if dry_run:
+            print(f"[dry-run] run: {' '.join(disable_cmd)} (previous={prev!r})")
+        else:
+            subprocess.run(disable_cmd, check=True, timeout=5)
+        tool_state["disabled_by_setup"] = True
+
+
+def restore_dictation_osd(state: dict, dry_run: bool) -> None:
+    section = state.get("dictation_osd", {})
+    for name, _get_cmd, _disable_cmd, restore_fn, _disabled_val in DICTATION_TOOLS:
+        tool_state = section.get(name)
+        if not tool_state or not tool_state.get("disabled_by_setup"):
+            continue
+        prev = tool_state.get("previous")
+        if prev is None or not shutil.which(name):
+            tool_state["disabled_by_setup"] = False
+            continue
+        cmd = restore_fn(str(prev))
+        if dry_run:
+            print(f"[dry-run] run: {' '.join(cmd)}")
+        else:
+            subprocess.run(cmd, check=True, timeout=5)
+        tool_state["disabled_by_setup"] = False
+
+
+def apply_indicators(project: Path, state: dict, dry_run: bool) -> None:
+    cmd = [str(project / "bin/enable-indicators")]
+    if dry_run:
+        print(f"[dry-run] run: {' '.join(cmd)}")
+    else:
+        subprocess.run(cmd, check=True)
+    state["indicators"] = True
+
+
+def restore_indicators(project: Path, state: dict, dry_run: bool) -> None:
+    if not state.get("indicators"):
+        return
+    cmd = [str(project / "bin/enable-indicators"), "--disable"]
+    if dry_run:
+        print(f"[dry-run] run: {' '.join(cmd)}")
+    else:
+        subprocess.run(cmd, check=True)
+    state["indicators"] = False
+
+
+def apply_panel(project: Path, state: dict, dry_run: bool) -> None:
+    cmd = [str(project / "bin/enable-panel")]
+    if dry_run:
+        print(f"[dry-run] run: {' '.join(cmd)}")
+    else:
+        subprocess.run(cmd, check=True)
+    state["panel"] = True
+
+
+def restore_panel(state: dict, dry_run: bool) -> None:
+    if not state.get("panel"):
+        return
+    if shutil.which("omarchy"):
+        cmd = ["omarchy", "bar", "use", "omarchy.bar"]
+        if dry_run:
+            print(f"[dry-run] run: {' '.join(cmd)}")
+        else:
+            subprocess.run(cmd, check=True)
+    state["panel"] = False
+
+
+def collect_status(home: Path, state_file: Path) -> dict:
+    state = load_state(state_file)
+    hypr_dir = home / ".config/hypr"
+    island_lua = hypr_dir / "omarchy-island.lua"
+    hyprland_lua = hypr_dir / "hyprland.lua"
+    hyprland_text = hyprland_lua.read_text(encoding="utf-8") if hyprland_lua.exists() else ""
+    island_text = island_lua.read_text(encoding="utf-8") if island_lua.exists() else ""
+    hypr_active = island_lua.exists() and (HYPR_BEGIN in hyprland_text or "omarchy-island" in hyprland_text)
+    themes_binds_active = (
+        "omarchy-shell island themes" in island_text
+        and "omarchy-shell island wallpapers" in island_text
+    )
+
+    menu_file = home / ".config/omarchy/extensions/omarchy-menu.jsonc"
+    menu_active = False
+    if menu_file.exists():
+        try:
+            menu_data = parse_jsonc(menu_file.read_text(encoding="utf-8"))
+            menu_active = (
+                isinstance(menu_data.get("appearance.theme"), dict)
+                and menu_data["appearance.theme"].get("action") == "omarchy-shell island themes"
+                and isinstance(menu_data.get("appearance.background"), dict)
+                and menu_data["appearance.background"].get("action") == "omarchy-shell island wallpapers"
+            )
+        except (OSError, ValueError, json.JSONDecodeError):
+            menu_active = False
+
+    indicators_record = home / ".local/state/omarchy/island/indicators-install.json"
+    indicators_active = False
+    if indicators_record.exists():
+        try:
+            indicators_active = bool(json.loads(indicators_record.read_text(encoding="utf-8")).get("enabled"))
+        except (OSError, json.JSONDecodeError):
+            indicators_active = False
+
+    shell_json = home / ".config/omarchy/shell.json"
+    panel_active = False
+    if shell_json.exists():
+        try:
+            shell_data = json.loads(shell_json.read_text(encoding="utf-8"))
+            panel_active = shell_data.get("bar", {}).get("id") == "gshulga.island-bar"
+        except (OSError, json.JSONDecodeError):
+            panel_active = False
+
+    dictation_status = {}
+    recorded_dictation = state.get("dictation_osd", {})
+    for name, *_rest in DICTATION_TOOLS:
+        dictation_status[name] = {
+            "installed": bool(shutil.which(name)),
+            "disabled_by_setup": bool(recorded_dictation.get(name, {}).get("disabled_by_setup")),
+        }
+
+    return {
+        "hyprland": hypr_active,
+        "themes_binds": themes_binds_active,
+        "menu": menu_active,
+        "indicators": indicators_active,
+        "panel": panel_active,
+        "dictation_osd": dictation_status,
+        "state_file": str(state_file),
+        "state_exists": state_file.exists(),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Reversible setup for Omarchy Island integrations.")
+    parser.add_argument("--hyprland", action="store_true", help="Install Hyprland layer/window rules")
+    parser.add_argument("--themes-binds", action="store_true", help="Include Themes and Wallpapers Hyprland binds")
+    parser.add_argument("--menu", action="store_true", help="Override Theme and Background entries in omarchy-menu.jsonc")
+    parser.add_argument("--dictation-osd", action="store_true", help="Disable duplicate native dictation overlays")
+    parser.add_argument("--indicators", action="store_true", help="Install Island indicators and native OSD adapter")
+    parser.add_argument("--panel", action="store_true", help="Enable full Island Panel bar")
+    parser.add_argument("--all", action="store_true", help="Enable --indicators --hyprland --menu --dictation-osd")
+    parser.add_argument("--status", action="store_true", help="Print integration status as JSON")
+    parser.add_argument("--restore", action="store_true", help="Revert changes made by bin/setup")
+    parser.add_argument("--dry-run", action="store_true", help="Print planned actions without modifying files")
+    args = parser.parse_args(argv)
+
+    home = Path.home()
+    state_dir = home / ".local/state/omarchy/island"
+    state_file = state_dir / "setup-install.json"
+    project = Path(__file__).resolve().parents[1]
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+
+    if args.status:
+        print(json.dumps(collect_status(home, state_file), indent=2))
+        return 0
+
+    if args.restore:
+        state = load_state(state_file)
+        if not state:
+            print("No Island setup installation record found.")
+            return 0
+        restore_hyprland(home, state_dir, state, stamp, args.dry_run)
+        restore_menu(home, state_dir, state, stamp, args.dry_run)
+        restore_dictation_osd(state, args.dry_run)
+        restore_indicators(project, state, args.dry_run)
+        restore_panel(state, args.dry_run)
+        save_state(state_file, state, args.dry_run)
+        if not args.dry_run:
+            print("Restored Omarchy Island setup changes.")
+        return 0
+
+    do_hyprland = args.hyprland or args.themes_binds or args.all
+    do_menu = args.menu or args.all
+    do_dictation = args.dictation_osd or args.all
+    do_indicators = args.indicators or args.all
+    do_panel = args.panel
+
+    if not any((do_hyprland, do_menu, do_dictation, do_indicators, do_panel)):
+        parser.print_help()
+        return 1
+
+    state = load_state(state_file)
+    if do_indicators:
+        apply_indicators(project, state, args.dry_run)
+    if do_panel:
+        apply_panel(project, state, args.dry_run)
+    if do_hyprland:
+        apply_hyprland(project, home, state_dir, state, args.themes_binds, stamp, args.dry_run)
+    if do_menu:
+        apply_menu(home, state_dir, state, stamp, args.dry_run)
+    if do_dictation:
+        apply_dictation_osd(state, args.dry_run)
+
+    save_state(state_file, state, args.dry_run)
+    if not args.dry_run:
+        print("Omarchy Island setup complete.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

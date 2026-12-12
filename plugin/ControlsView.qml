@@ -25,6 +25,23 @@ Item {
   property bool favoritesInteractive:true
   signal sectionRequested(string key)
   signal allRequested()
+  signal overlayRequested(string name)
+  property bool handlesOverlays:false
+  readonly property var builtInIcons:({
+    audio:"󰕾",bluetooth:"󰂯",network:"󰤨",tailscale:"󰖂",monitors:"󰍺",
+    microphone:"󰍭",dnd:"󰂛",nightLight:"󰔎",stayAwake:"",recording:"󰻂",remote:"󰢹",
+    clipboard:"󰅇",emojis:"",screenshot:"",ocr:"󰴑",colorPicker:"󰃉",
+    themes:"󰸌",wallpapers:"",speedtest:"󰓅",diskSpeedtest:"󰋊",wifiQr:"󰐲",omarchyMenu:"󰍜"
+  })
+  readonly property var actionTitleFallbacks:({
+    clipboard:"Clipboard",emojis:"Emojis",screenshot:"Screenshot",ocr:"OCR text",
+    colorPicker:"Color picker",themes:"Themes",wallpapers:"Wallpapers",
+    speedtest:"Speed test",diskSpeedtest:"Disk speed",wifiQr:"Wi-Fi QR",omarchyMenu:"Omarchy menu"
+  })
+  readonly property var externalPanelWhitelist:["omarchy.wifiqr","omarchy.speedtest","omarchy.disk-speedtest","omarchy.clipboard","omarchy.emojis","omarchy.menu"]
+  function controlIcon(key) {
+    return (controlLayout.labels[key] || {}).icon || builtInIcons[key] || "󰒓"
+  }
   property bool editing:false
   property bool adding:false
   readonly property alias addMenuContent:addPopup.contentItem
@@ -37,22 +54,29 @@ Item {
     } else editableGrid.focusTile(editableGrid.selectedKey)
   }
   function addControl(key) {
-    layoutState.add(key);editableGrid.selectedKey=key;adding=false
+    layoutState.add(key)
+    if(ControlLayout.isBuiltInAction(key) && (!controlLayout.labels[key] || !controlLayout.labels[key].icon) && builtInIcons[key])
+      layoutState.label(key,(controlLayout.labels[key] || {}).title || "",builtInIcons[key])
+    editableGrid.selectedKey=key;adding=false
     editableGrid.focusTile(key)
   }
   function showAdd() {adding=!adding;if(adding) {refreshCatalog();Qt.callLater(function(){pluginSearch.forceActiveFocus()})}}
   function addableControls(query) {
     var rows=controlLayout.hidden.map(function(key){return {key:key,name:root.controlTitle(key)}})
+    ControlLayout.actionDefaults.forEach(function(key){
+      if(root.controlLayout.order.indexOf(key)<0 && !rows.some(function(x){return x.key===key}))
+        rows.push({key:key,name:root.controlTitle(key)})
+    })
     externalControls.forEach(function(row){if(root.controlLayout.order.indexOf(row.key)<0 && !rows.some(function(x){return x.key===row.key})) rows.push(row)})
     query=String(query).toLowerCase().trim()
     return rows.filter(function(row){return row.name.toLowerCase().indexOf(query)>=0 || row.key.toLowerCase().indexOf(query)>=0})
   }
   function enabledState(key) {
-    if(key==="dnd") return !!service && service.doNotDisturb
-    if(key==="microphone") return !!indicators && indicators.microphoneMuted
-    if(key==="remote") return !!indicators && indicators.remoteActive
-    if(["nightLight","stayAwake","recording"].indexOf(key)>=0) return !!indicators && !!indicators[key]
-    return !!controlState && controlState.enabledState(key)
+    if(key==="dnd") return !!(service && service.doNotDisturb)
+    if(key==="microphone") return !!(indicators && indicators.microphoneMuted)
+    if(key==="remote") return !!(indicators && indicators.remoteActive)
+    if(["nightLight","stayAwake","recording"].indexOf(key)>=0) return !!(indicators && indicators[key])
+    return !!(controlState && controlState.enabledState(key))
   }
   property string section:""
   property string error:""
@@ -76,6 +100,9 @@ Item {
       for(var i=0;i<externalControls.length;i++) if(externalControls[i].key===key) return externalControls[i].name
       return key.slice(7)
     }
+    if(key==="themes") return strings.t("controls.themes",strings.t("themes.title"))
+    if(key==="wallpapers") return strings.t("controls.wallpapers",strings.t("wallpapers.title"))
+    if(actionTitleFallbacks[key]) return strings.t("controls."+key,actionTitleFallbacks[key])
     var shortKeys=["dnd","stayAwake","recording"]
     return strings.t(key==="nightLight" ? "indicator.nightLight" : "controls."+key+(shortKeys.indexOf(key)>=0 ? "Short" : ""))
   }
@@ -111,8 +138,9 @@ Item {
   function openSection(name,fromSummary) {
     if(name==="customize") {configure();return}
     if(!ControlLayout.safeKey(name)) return
+    if(ControlLayout.isBuiltInAction(name)) {runQuickAction(name);return}
     if(favoriteMode) {sectionRequested(name);return}
-    if(["audio","bluetooth","network","tailscale","monitors"].indexOf(name)<0 && controlLayout.main.indexOf(name)<0) return
+    if(["audio","bluetooth","network","tailscale","monitors"].indexOf(name)<0 && name.indexOf("plugin:")!==0 && controlLayout.main.indexOf(name)<0) return
     editing=false;adding=false
     if (!section) {
       detailHeight = Math.max(landing.implicitHeight, detailBack.implicitHeight + Design.gap.small + 2 * Design.controlHeight)
@@ -126,9 +154,30 @@ Item {
     requestPanel()
   }
   function launchExternalPanel(id,payload) {
-    if(["omarchy.wifiqr","omarchy.speedtest"].indexOf(id)<0) return
+    if(externalPanelWhitelist.indexOf(id)<0) return
     dismissRequested()
-    execute(["omarchy-shell","shell","summon",id,payload])
+    var argv=["omarchy-shell","shell","summon",id]
+    if(payload!==undefined && payload!==null && String(payload)!=="") argv.push(String(payload))
+    execute(argv)
+  }
+  function runQuickAction(key) {
+    error=""
+    if(key==="clipboard") launchExternalPanel("omarchy.clipboard")
+    else if(key==="emojis") launchExternalPanel("omarchy.emojis")
+    else if(key==="speedtest") launchExternalPanel("omarchy.speedtest")
+    else if(key==="diskSpeedtest") launchExternalPanel("omarchy.disk-speedtest")
+    else if(key==="wifiQr") launchExternalPanel("omarchy.wifiqr")
+    else if(key==="omarchyMenu") launchExternalPanel("omarchy.menu")
+    else if(key==="screenshot") {dismissRequested();execute(["omarchy-capture-screenshot"])}
+    else if(key==="ocr") {dismissRequested();execute(["omarchy-capture-text"])}
+    else if(key==="colorPicker") {dismissRequested();execute(["hyprpicker","-a"])}
+    else if(key==="themes" || key==="wallpapers") {
+      overlayRequested(key)
+      if(!handlesOverlays) {
+        dismissRequested()
+        execute(["omarchy-shell","island",key])
+      }
+    }
   }
   function back() {
     if(adding) {adding=false;return}
@@ -208,7 +257,7 @@ Item {
     id:embeddedShell
     function firstPartyServiceFor(id) {return root.bar && root.bar.shell ? root.bar.shell.firstPartyServiceFor(id) : null}
     function summon(id,payload) {
-      if(id==="omarchy.wifiqr" || id==="omarchy.speedtest") {root.launchExternalPanel(id,payload);return true}
+      if(root.externalPanelWhitelist.indexOf(id)>=0) {root.launchExternalPanel(id,payload);return true}
       if(root.bar && root.bar.shell && typeof root.bar.shell.summon==="function") return root.bar.shell.summon(id,payload)
       return false
     }
@@ -252,14 +301,14 @@ Item {
           Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:1
           implicitHeight:Design.controlHeight
           variant:"soft";horizontalPadding:0;iconSize:Design.type.iconLarge
-          iconText:(root.controlLayout.labels[modelData] || {}).icon || ({audio:"󰕾",bluetooth:"󰂯",network:"󰤨",tailscale:"󰖂",monitors:"󰍺",microphone:"󰍭",dnd:"󰂛",nightLight:"󰔎",stayAwake:"",recording:"󰻂",remote:"󰢹"})[modelData] || "󰒓"
+          iconText:root.controlIcon(modelData)
           tooltipText:root.controlTitle(modelData);focusable:root.favoritesInteractive;feedback:root.externalFeedback
-          selected:root.controlState && root.controlState.enabledState(modelData)
-            || modelData==="dnd" && root.service && root.service.doNotDisturb
-            || modelData==="nightLight" && root.indicators && root.indicators.nightLight
-            || modelData==="stayAwake" && root.indicators && root.indicators.stayAwake
-            || modelData==="recording" && root.indicators && root.indicators.recording
-            || modelData==="microphone" && root.indicators && root.indicators.microphoneMuted
+          selected:!!(root.controlState && root.controlState.enabledState(modelData))
+            || modelData==="dnd" && !!(root.service && root.service.doNotDisturb)
+            || modelData==="nightLight" && !!(root.indicators && root.indicators.nightLight)
+            || modelData==="stayAwake" && !!(root.indicators && root.indicators.stayAwake)
+            || modelData==="recording" && !!(root.indicators && root.indicators.recording)
+            || modelData==="microphone" && !!(root.indicators && root.indicators.microphoneMuted)
           enabled:root.favoritesInteractive && modelData!=="remote" && (modelData!=="microphone" || !!root.microphone)
           onClicked: {
             if(ControlLayout.quickDefaults.indexOf(modelData)>=0) root.toggleMode(modelData)

@@ -26,5 +26,5 @@ Item {
     speed:Style.space(20)
   }
   OpticalGlyph {anchors.fill:parent;visible:root.glyph!=="";text:root.glyph;color:root.tint;fontFamily:Style.font.family;fontSize:Style.font.icon;paintedSize:Math.round(Style.font.icon*0.85)}
-  Rectangle {visible:root.glyph==="";anchors.centerIn:parent;width:parent.width;height:width;radius:width/2;color:root.tint}
+  Rectangle {visible:root.glyph==="";anchors.centerIn:parent;width:parent.width;height:width;radius:Style.cornerRadius>0 ? width/2 : 0;color:root.tint}
 }

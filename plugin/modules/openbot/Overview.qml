@@ -51,7 +51,7 @@ Island.ModuleView {
       implicitHeight:Math.max(headingCounts.implicitHeight,sectionTitle.implicitHeight)
       Island.SectionLink {
         id:sectionTitle;objectName:"openbotOpenDetails"
-        anchors.left:parent.left
+        anchors.left:parent.left;anchors.verticalCenter:parent.verticalCenter
         width:Math.max(0,parent.width-headingCounts.implicitWidth-(headingCounts.implicitWidth>0 ? Island.Design.gap.small : 0))
         focusable:root.presentation.expanded;feedback:root.presentation.feedback
         title:"OpenBot"
@@ -60,7 +60,7 @@ Island.ModuleView {
       Flow {
         id:headingCounts
         objectName:"openbotSummaryHeading"
-        anchors.right:parent.right
+        anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter
         width:Math.max(0,parent.width-sectionTitle.implicitWidth-Island.Design.gap.small)
         layoutDirection:Qt.RightToLeft
         spacing:Island.Design.gap.small

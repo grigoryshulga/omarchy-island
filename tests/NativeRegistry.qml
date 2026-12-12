@@ -7,6 +7,7 @@ ShellRoot {
   property var config: ({bar:{layout:{center:[{id:"omarchy.clock",format:"dddd HH:mm"}],left:[],right:[]}},plugins:[]})
   Services.PluginRegistry {
     id: registry
+    firstPartyDir: "/firstparty"
     pluginsDir: Qt.resolvedUrl("temporary-plugins").toString().replace(/^file:\/\//,"")
     shellConfigProvider: function() { return root.config }
     shellConfigMutator: function(mutator) { var next=Util.cloneJson(root.config); mutator(next); root.config=next }
@@ -16,9 +17,14 @@ ShellRoot {
     interval: 150; running: true
     onTriggered: {
       try {
-        registry.parseScanOutput("===firstparty::/clock===\n"+JSON.stringify({schemaVersion:1,id:"omarchy.clock",name:"Clock",version:"1",kinds:["bar-widget"],entryPoints:{barWidget:"Clock.qml"}})+"\n=== EOM ===\n"
-          +"===firstparty::/notifications===\n"+JSON.stringify({schemaVersion:1,id:"omarchy.notifications",name:"Notifications",version:"1",kinds:["service"],entryPoints:{service:"Service.qml"}})+"\n=== EOM ===\n"
-          +"===thirdparty::/island===\n"+JSON.stringify(ROOT_MANIFEST)+"\n=== EOM ===\n")
+        function frame(kind, source, manifest) {
+          var raw = JSON.stringify(manifest)
+          return "===" + kind + "::" + raw.split("\n").length + "::" + source + "===\n" + raw + "\n=== EOM ===\n"
+        }
+        registry.parseScanOutput(
+          frame("firstparty", "/firstparty/clock", {schemaVersion:1,id:"omarchy.clock",name:"Clock",version:"1",kinds:["bar-widget"],entryPoints:{barWidget:"Clock.qml"}})
+          + frame("firstparty", "/firstparty/notifications", {schemaVersion:1,id:"omarchy.notifications",name:"Notifications",version:"1",kinds:["service"],entryPoints:{service:"Service.qml"}})
+          + frame("thirdparty", "/island", ROOT_MANIFEST))
         check(registry.setEnabled("omarchy.notifications",false),"disable notifications")
         check(registry.setEnabled("gshulga.island",true),"enable island")
         check(root.config.bar.layout.center.length===1,"duplicated clock")

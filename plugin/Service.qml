@@ -7,7 +7,7 @@ import qs.Commons
 Item {
   id:root
   property var shell: null
-  Component.onCompleted: Preferences.service = root
+  Component.onCompleted: { Preferences.service = root; syncNotificationFullscreen() }
   Component.onDestruction: if (Preferences.service === root) Preferences.service = null
   property var moduleStateProperties:({})
   ModuleRegistry {id:moduleRegistry;stateProperties:root.moduleStateProperties;host:root}
@@ -63,10 +63,56 @@ Item {
   IndicatorState {id:indicatorState;downloading:root.activeDownloads>0}
   DictationState {id:dictationState;active:indicatorState.consumers.length>0}
   readonly property alias dictation:dictationState
+  ExternalActivitiesState { id: externalState }
+  readonly property alias external: externalState
+  readonly property bool externalActivitiesEnabled: Preferences.get("externalActivitiesEnabled") !== false
+  onExternalActivitiesEnabledChanged: if (!externalActivitiesEnabled) latestExternal = null
+  readonly property var externalActivities: externalActivitiesEnabled ? externalState.activities : []
+  property var latestExternal: null
+  property string externalTargetScreen: ""
+  signal externalArrival()
+  Connections {
+    target: root.external
+    function onAlertArrived(activity) {
+      if (root.doNotDisturb || !root.externalActivitiesEnabled) return
+      root.externalTargetScreen = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
+      root.latestExternal = activity
+      root.externalArrival()
+    }
+  }
+  function screenHasFullscreen(name) {
+    if (Preferences.get("suppressFullscreenToasts") === false) return false
+    var targetName = name || focusedScreenName
+    if (!targetName) return false
+    var mon = null
+    for (var i = 0; i < Hyprland.monitors.values.length; i++) {
+      if (Hyprland.monitors.values[i].name === targetName) { mon = Hyprland.monitors.values[i]; break }
+    }
+    if (!mon) return false
+    var activeId = mon.activeWorkspace ? mon.activeWorkspace.id : null
+    var specialId = mon.specialWorkspace ? mon.specialWorkspace.id : null
+    if (activeId === null && specialId === null) return false
+    return Hyprland.toplevels.values.some(function(w) {
+      return w.workspace && (w.workspace.id === activeId || (specialId !== null && w.workspace.id === specialId))
+        && w.lastIpcObject && (Number(w.lastIpcObject.fullscreen) & 2) !== 0
+    })
+  }
   ShellIpc {
     target: "island-update"
     function refresh(): void {indicatorState.refreshUpdate()}
     function clear(): void {indicatorState.clearUpdate()}
+  }
+  ShellIpc {
+    target: "omarchy.system-update"
+    function refresh(): void {indicatorState.refreshUpdate()}
+    function clear(): void {indicatorState.clearUpdate()}
+  }
+  ShellIpc {
+    target: "omarchy.indicators"
+    function refresh(): void {
+      indicatorState.refreshAll()
+      if (root.reminders && typeof root.reminders.refresh === "function") root.reminders.refresh()
+    }
   }
   ShellIpc {
     target: "island-osd"
@@ -92,11 +138,26 @@ Item {
     function onLatestChanged(){if(!root.downloadsState.latest) root.latestDownload=null}
     function onAllowedChanged(){if(!root.downloadsState.allowed) root.latestDownload=null}
   }
+  signal notificationHistoryRequested()
+  signal notificationKeyboardRequested()
+  function syncNotificationFullscreen() {
+    if (!notifications) return
+    if ("isScreenFullscreen" in notifications && !notifications.isScreenFullscreen) {
+      notifications.isScreenFullscreen = function(screen) { return root.screenHasFullscreen(screen) }
+    }
+    if ("suppressFullscreenToasts" in notifications) {
+      notifications.suppressFullscreenToasts = Qt.binding(function() { return Preferences.get("suppressFullscreenToasts") !== false })
+    }
+  }
+  onNotificationsChanged: syncNotificationFullscreen()
   Connections {
     target:root.notifications
+    ignoreUnknownSignals: true
     function onArrivalChanged(){root.downloadAlert=false;root.latestDownload=null;root.arrival++}
+    function onHistoryRequested(){root.notificationHistoryRequested()}
+    function onKeyboardRequested(){root.notificationKeyboardRequested()}
   }
-  onDoNotDisturbChanged:if(doNotDisturb) {latestDownload=null;latestHerdr=null;latestOpenBot=null}
+  onDoNotDisturbChanged:if(doNotDisturb) {latestDownload=null;latestHerdr=null;latestOpenBot=null;latestExternal=null}
   readonly property string focusedScreenName: Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name
     : Quickshell.screens.length ? Quickshell.screens[0].name : ""
   readonly property var mediaState:modules.media || null

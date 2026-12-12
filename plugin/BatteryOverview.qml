@@ -15,6 +15,12 @@ Item {
   property var power:null
   signal expandRequested()
   readonly property bool present:power && power.present
+  readonly property bool chargeLimitSupported:!!(power && ("chargeLimitSupported" in power) && power.chargeLimitSupported)
+  readonly property bool chargeLimitEnabled:!!(power && ("chargeLimitEnabled" in power) && power.chargeLimitEnabled)
+  readonly property bool toppingUpOnce:!!(power && ((("toppingUpOnce" in power) && power.toppingUpOnce) || (("topUpOnce" in power) && power.topUpOnce)))
+  readonly property bool chargeLimitBusy:!!(power && ((("chargeLimitBusy" in power) && power.chargeLimitBusy) || (("busy" in power) && power.busy)))
+  readonly property string chargeLimitLabel:power && ("chargeLimitLabel" in power) && power.chargeLimitLabel ? power.chargeLimitLabel : Commons.I18n.t("power.chargeLimitTo","Charge to only %1").arg(Commons.I18n.formatNumber(80)+"%")
+  readonly property string chargeLimitError:power && ("chargeLimitError" in power) && power.chargeLimitError ? power.chargeLimitError : (power && ("error" in power) && power.error==="chargeLimit" ? Commons.I18n.t("power.chargeLimitFailed","Could not update charge limit") : "")
   readonly property string mode:power && power.device ? Model.modeLabel(power.device,power.onBattery,power.states,Commons.I18n.t) : ""
   readonly property string remaining:{
     var minutes=power ? Math.round(power.secondsRemaining/60) : 0
@@ -24,6 +30,16 @@ Item {
   visible:present
   implicitHeight:present ? content.implicitHeight : 0
   function profileLabel(profile) {return Model.profileLabel(profile,Commons.I18n.t)}
+  function toggleChargeLimit() {
+    if(!power || chargeLimitBusy) return
+    if(typeof power.toggleChargeLimit==="function") power.toggleChargeLimit()
+    else if(typeof power.setChargeLimit==="function") power.setChargeLimit(chargeLimitEnabled ? "off" : "on")
+  }
+  function toggleTopUpOnce() {
+    if(!power || chargeLimitBusy) return
+    if(typeof power.toggleTopUpOnce==="function") power.toggleTopUpOnce()
+    else if(typeof power.setChargeLimit==="function") power.setChargeLimit(toppingUpOnce ? "on" : "once")
+  }
   function focusProfile() {
     if(!profileMenu.opened || !power || power.busy || !choices.count) return
     choices.itemAt(Math.max(0,power.profiles.indexOf(power.activeProfile))).forceActiveFocus()
@@ -103,6 +119,61 @@ Item {
       fraction:root.power ? root.power.fraction : 0
       active:root.active
       charging:!!(root.power && root.power.device && root.power.device.state===root.power.states.Charging && !Model.chargeThresholdActive(root.power.device,root.power.onBattery,root.power.states))
+    }
+    RowLayout {
+      id:chargeLimitRow
+      objectName:"batteryChargeLimitRow"
+      visible:!root.minimal && root.chargeLimitSupported
+      Layout.fillWidth:true
+      spacing:Design.gap.small
+      FeedbackButton {
+        id:chargeLimitButton
+        objectName:"batteryChargeLimitButton"
+        feedback:root.externalFeedback
+        Layout.fillWidth:true
+        Layout.minimumWidth:0
+        compact:true
+        focusable:true
+        variant:"soft"
+        selected:root.chargeLimitEnabled
+        enabled:!root.chargeLimitBusy
+        iconText:root.chargeLimitEnabled ? "󰂄" : "󰁹"
+        text:root.chargeLimitLabel
+        tooltipText:root.chargeLimitLabel
+        Accessible.name:root.chargeLimitLabel
+        Accessible.role:Accessible.CheckBox
+        Accessible.checked:root.chargeLimitEnabled
+        onClicked:root.toggleChargeLimit()
+      }
+      FeedbackButton {
+        id:topUpButton
+        objectName:"batteryTopUpButton"
+        feedback:root.externalFeedback
+        visible:root.chargeLimitEnabled
+        Layout.maximumWidth:Math.round(chargeLimitRow.width*0.5)
+        compact:true
+        focusable:true
+        variant:"soft"
+        selected:root.toppingUpOnce
+        enabled:!root.chargeLimitBusy
+        iconText:"󰂅"
+        text:Commons.I18n.t("power.topUpOnce","Top up to 100% once")
+        tooltipText:text
+        Accessible.name:text
+        Accessible.role:Accessible.CheckBox
+        Accessible.checked:root.toppingUpOnce
+        onClicked:root.toggleTopUpOnce()
+      }
+    }
+    PlainText {
+      id:chargeLimitErrorText
+      objectName:"batteryChargeLimitError"
+      visible:!root.minimal && root.chargeLimitSupported && root.chargeLimitError!==""
+      Layout.fillWidth:true
+      text:root.chargeLimitError
+      typeRole:"caption"
+      color:Design.danger
+      wrapMode:Text.Wrap
     }
   }
   Controls.Popup {

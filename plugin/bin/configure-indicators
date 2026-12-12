@@ -49,7 +49,7 @@ else:
     if not saved:
         saved={'osdDisabled':'omarchy.osd' in data.get('disabledPlugins',[]),'entries':[]}
         migrated={'ScreenRecording','RemoteSession','NightLight','Dnd','StayAwake'}
-        defaults=['PasswordlessSudo','ScreenRecording','RemoteSession','Reminder','NightLight','Dnd','StayAwake']
+        defaults=['PasswordlessSudo','PasswordlessLogin','ScreenRecording','RemoteSession','Reminder','NightLight','Dnd','StayAwake']
         for section,entries in data.get('bar',{}).get('layout',{}).items():
             for index,entry in enumerate(list(entries)):
                 if entry.get('id')!='omarchy.indicators':continue

@@ -311,13 +311,24 @@ Item {
         readonly property real cardOverlap: Math.min(Style.space(36), cardWidth * 0.22)
         Accessible.name: root.copyFor("title")
         Keys.onPressed: event => root.handleKey(event, false)
+        property real wheelAccum: 0
+        Timer { id: galleryWheelReset; interval: 180; onTriggered: gallery.wheelAccum = 0 }
         WheelHandler {
           target: null
-          orientation: Qt.Vertical
-          acceptedDevices: PointerDevice.Mouse
+          acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
           onWheel: event => {
-            if (event.angleDelta.y) root.move(event.angleDelta.y > 0 ? -1 : 1)
-            else event.accepted = false
+            const hasPixel = !!(event.pixelDelta.x || event.pixelDelta.y)
+            const raw = hasPixel
+              ? (Math.abs(event.pixelDelta.x) > Math.abs(event.pixelDelta.y) ? event.pixelDelta.x : event.pixelDelta.y)
+              : (Math.abs(event.angleDelta.x) > Math.abs(event.angleDelta.y) ? event.angleDelta.x : event.angleDelta.y)
+            if (!raw) { event.accepted = false; return }
+            gallery.wheelAccum += raw
+            galleryWheelReset.restart()
+            const threshold = hasPixel ? 48 : 90
+            if (Math.abs(gallery.wheelAccum) < threshold) return
+            const step = gallery.wheelAccum > 0 ? -1 : 1
+            gallery.wheelAccum = 0
+            root.move(step)
           }
         }
 
@@ -336,6 +347,10 @@ Item {
           onClicked: {
             root.select(index)
             gallery.forceActiveFocus(Qt.MouseFocusReason)
+          }
+          onDoubleClicked: {
+            root.select(index)
+            root.accept()
           }
         }
       }

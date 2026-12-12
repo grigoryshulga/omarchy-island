@@ -117,3 +117,6 @@ AgentLimitsProviderGroup 1.0 AgentLimitsProviderGroup.qml
 AgentLimitDetail 1.0 AgentLimitDetail.qml
 AgentProviderIcon 1.0 AgentProviderIcon.qml
 AgentUsage 1.0 AgentUsage.qml
+ExternalActivitiesState 1.0 ExternalActivitiesState.qml
+ExternalActivityCard 1.0 ExternalActivityCard.qml
+SystemSettingsView 1.0 SystemSettingsView.qml

@@ -19,9 +19,9 @@ ContainerSurface {
   activeFocusOnTab:expanded
   KeyboardNavigation {id:focusWatch;scope:root}
   readonly property bool keyboardFocused:focusWatch.contains(root,focusWatch.focused)
-  Keys.onReturnPressed:{root.feedback.pulseFrom(root);root.service.activate(root.row)}
-  Keys.onEnterPressed:{root.feedback.pulseFrom(root);root.service.activate(root.row)}
-  Keys.onSpacePressed:{root.feedback.pulseFrom(root);root.service.activate(root.row)}
+  Keys.onReturnPressed:{root.feedback.pulseFrom(root);root.service.activate(root.row);root.activated()}
+  Keys.onEnterPressed:{root.feedback.pulseFrom(root);root.service.activate(root.row);root.activated()}
+  Keys.onSpacePressed:{root.feedback.pulseFrom(root);root.service.activate(root.row);root.activated()}
   property bool radialBraille: true
   property bool grouped: false
   property bool compact: false
@@ -66,6 +66,7 @@ ContainerSurface {
   property var feedback: brailleFeedback
   property string copied: ""
   signal expandRequested()
+  signal activated()
   opacity: 0
   Component.onCompleted: opacity = 1
   Behavior on opacity { NumberAnimation { duration: Preferences.duration(180); easing.type: Easing.OutCubic } }
@@ -76,7 +77,7 @@ ContainerSurface {
   implicitHeight: content.implicitHeight + (footer.visible ? footer.height + Design.gap.tight*footer.reveal : 0) + 2*verticalPadding + (separated ? Design.gap.large : 0)
   ContainerSurface {anchors.fill:parent;color:"transparent";radius:Design.cardRadius;borderSpec:Border.controlSpec("focus",Design.text,Design.accent);visible:root.keyboardFocused}
 
-  MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: mouse => { root.feedback.pulseFrom(root,Qt.point(mouse.x,mouse.y)); root.service.activate(root.row) } }
+  MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: mouse => { root.feedback.pulseFrom(root,Qt.point(mouse.x,mouse.y)); root.service.activate(root.row); root.activated() } }
   HoverHandler { id: hover }
   BrailleFeedback { id: brailleFeedback; surface: root; effect: glow; hover: hover }
   BrailleSpotlight { id: glow; surfaceRoot: root; objectName: "notificationSpotlight"; anchors.fill: parent; active: !root.grouped && root.feedback===brailleFeedback && hover.hovered; pointer: hover.point.position; adaptive: root.radialBraille }
@@ -89,6 +90,7 @@ ContainerSurface {
     RowLayout {
       visible: !root.grouped
       Layout.fillWidth: true
+      spacing: Design.gap.small
       Item {
         visible: !root.grouped
         Layout.preferredWidth: Style.space(18); Layout.preferredHeight: width
@@ -98,10 +100,11 @@ ContainerSurface {
       PlainText { visible: !root.grouped; Layout.fillWidth: true; text: Model.source(root.row); color: Design.accent; typeRole:"caption" }
       Item { visible: root.grouped; Layout.fillWidth: true }
       PlainText { text: new Date(root.row.ts*1000).toLocaleTimeString(Qt.locale(Commons.I18n.formatLocale),"HH:mm"); color: Design.secondaryText; typeRole:"caption" }
-      FeedbackButton { feedback: root.feedback; radius: Math.min(Style.cornerRadius,Style.space(4)); visible: root.expanded; opacity: hover.hovered || root.keyboardFocused ? 1 : 0; enabled: opacity > 0; iconText: "󰅖"; tooltipText: root.dismissLabel; horizontalPadding:Design.gap.tight; verticalPadding: 0; implicitHeight:Design.inlineControlHeight; focusable: true; onClicked: root.dismiss() }
+      FeedbackButton { feedback: root.feedback; radius: Design.controlRadius; visible: root.expanded; opacity: hover.hovered || root.keyboardFocused ? 1 : 0; enabled: opacity > 0; iconText: "󰅖"; tooltipText: root.dismissLabel; horizontalPadding:Design.gap.tight; verticalPadding: 0; implicitHeight:Design.inlineControlHeight; focusable: true; onClicked: root.dismiss() }
     }
     RowLayout {
       Layout.fillWidth: true
+      spacing: Design.gap.small
       PlainText { Layout.fillWidth: true; text: root.row.summary; typeRole:root.compact ? "body" : "title"; wrapMode: Text.Wrap; maximumLineCount: root.expanded ? 8 : 1; elide: Text.ElideRight }
       PlainText {objectName:"notificationTime";Layout.alignment:Qt.AlignTop;visible:root.grouped && root.showTimestamp;text:new Date(root.row.ts*1000).toLocaleTimeString(Qt.locale(Commons.I18n.formatLocale),"HH:mm");color:Design.secondaryText;typeRole:"caption"}
       Item {
@@ -110,7 +113,7 @@ ContainerSurface {
         Layout.minimumWidth:0;Layout.maximumWidth:Layout.preferredWidth
         Layout.preferredHeight:rowDismiss.implicitHeight
         clip:true
-      FeedbackButton { id:rowDismiss; objectName:"notificationDismiss"; feedback: root.feedback; radius: Math.min(Style.cornerRadius,Style.space(4)); visible: root.grouped && root.expanded && root.individualDismiss; opacity: hover.hovered || root.keyboardFocused ? 1 : 0; enabled: opacity > 0; iconText: "󰅖"; tooltipText: root.dismissLabel; horizontalPadding:Design.gap.tight; verticalPadding: 0; implicitHeight:Design.inlineControlHeight; focusable: true; onClicked: root.dismiss() }
+      FeedbackButton { id:rowDismiss; objectName:"notificationDismiss"; feedback: root.feedback; radius: Design.controlRadius; visible: root.grouped && root.expanded && root.individualDismiss; opacity: hover.hovered || root.keyboardFocused ? 1 : 0; enabled: opacity > 0; iconText: "󰅖"; tooltipText: root.dismissLabel; horizontalPadding:Design.gap.tight; verticalPadding: 0; implicitHeight:Design.inlineControlHeight; focusable: true; onClicked: root.dismiss() }
       }
     }
     PlainText { objectName:"notificationBody"; Layout.fillWidth:true; visible:text!==""; text:root.row.members ? root.row.body : Model.plain(root.row.body); typeRole:"caption"; color:Design.secondaryText; wrapMode:Text.Wrap; maximumLineCount:root.compact ? 1 : root.expanded ? 1000 : 2; elide:Text.ElideRight }

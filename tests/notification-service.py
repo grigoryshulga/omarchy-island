@@ -23,6 +23,9 @@ def run(root):
     def ipc(method, *args):
         return subprocess.check_output(['qs', 'ipc', '-p', str(root), 'call', 'test', method, *map(str, args)], env=env, text=True, stderr=subprocess.DEVNULL).strip()
 
+    def notif_ipc(method, *args):
+        return subprocess.check_output(['qs', 'ipc', '-p', str(root), 'call', 'notifications', method, *map(str, args)], env=env, text=True, stderr=subprocess.DEVNULL).strip()
+
     def state():
         return json.loads(ipc('state'))
 
@@ -43,8 +46,8 @@ def run(root):
         bus = dbus.SessionBus()
         api = dbus.Interface(bus.get_object('org.freedesktop.Notifications', '/org/freedesktop/Notifications'), 'org.freedesktop.Notifications')
 
-        def send(title, replace=0, hints=None):
-            return int(api.Notify('Test sender', dbus.UInt32(replace), '', title, 'Body', dbus.Array([], signature='s'), dbus.Dictionary(hints or {}, signature='sv'), dbus.Int32(-1)))
+        def send(title, replace=0, hints=None, actions=None):
+            return int(api.Notify('Test sender', dbus.UInt32(replace), '', title, 'Body', dbus.Array(actions or [], signature='s'), dbus.Dictionary(hints or {}, signature='sv'), dbus.Int32(-1)))
 
         # Focus only suppresses presentation, and leaving T3 never replays it.
         ipc('focusApp', 'foot')
@@ -154,6 +157,49 @@ def run(root):
         process = subprocess.Popen(['qs', '-p', str(root), '--no-color'], env=env, stdout=log, stderr=subprocess.STDOUT)
         s = wait_for(lambda s: s['loaded'] and len(s['history']) == 1)
         assert s['history'][0]['summary'] == 'Survive disabling', 'Disable/re-enable erased persisted history'
+        api = dbus.Interface(bus.get_object('org.freedesktop.Notifications', '/org/freedesktop/Notifications'), 'org.freedesktop.Notifications')
+        ipc('clearArchive')
+        wait_for(lambda s: not s['history'])
+
+        # Native notification IPC contracts: dismissOne archives, keyboard/showHistory emit signals, invokeAction runs 1-based non-default action.
+        assert notif_ipc('keyboard') == 'ok' and state()['keyboardRequests'] == 1
+        assert notif_ipc('showHistory') == 'ok' and state()['historyRequests'] == 1
+        assert notif_ipc('dismissOne') == 'none'
+        assert notif_ipc('invokeAction', 1) == 'none'
+        send('Dismiss to history', actions=['default', 'Open', 'reply', 'Reply'])
+        s = wait_for(lambda s: len(s['active']) == 1)
+        assert notif_ipc('invokeAction', 9) == 'none'
+        assert notif_ipc('invokeAction', 1) == 'ok'
+        s = wait_for(lambda s: not s['active'] and len(s['history']) == 1)
+        assert s['history'][0]['closed_reason'] == 'activated'
+        ipc('clearArchive')
+        send('Archive via dismissOne')
+        wait_for(lambda s: len(s['active']) == 1)
+        assert notif_ipc('dismissOne') == 'ok'
+        s = wait_for(lambda s: not s['active'] and len(s['history']) == 1)
+        assert s['history'][0]['summary'] == 'Archive via dismissOne' and s['history'][0]['closed_reason'] == 'dismissed'
+        ipc('clearArchive')
+
+        # Session lock and fullscreen suppression keep entries tracked without announcing toasts.
+        arrival_before = state()['arrival']
+        ipc('setLocked', 'on')
+        send('Locked normal')
+        send('Locked critical', hints={'urgency': dbus.Byte(2)})
+        s = wait_for(lambda s: len(s['active']) == 2)
+        assert s['arrival'] == arrival_before and s['latest'] is None, 'Locked session emitted a toast'
+        ipc('setLocked', 'off')
+        ipc('clearActive')
+        ipc('clearArchive')
+        ipc('setFullscreen', 'on')
+        send('Fullscreen normal')
+        s = wait_for(lambda s: len(s['active']) == 1)
+        assert s['arrival'] == arrival_before and s['latest'] is None, 'Fullscreen suppressed failed for non-critical toast'
+        send('Fullscreen critical', hints={'urgency': dbus.Byte(2)})
+        s = wait_for(lambda s: len(s['active']) == 2 and s['arrival'] == arrival_before + 1)
+        assert s['latest'] and s['latest']['summary'] == 'Fullscreen critical'
+        ipc('setFullscreen', 'off')
+        ipc('clearActive')
+        ipc('clearArchive')
         print('PASS: D-Bus replacement, recall before/after timeout, separate clearing, transient rows, capacity, retention and restart history.')
     finally:
         process.terminate()
@@ -189,10 +235,15 @@ import "Island" as Island
 ShellRoot {
   Island.Service {id:service; activeAppId:""}
   property int t3Arrivals:0
+  property int keyboardRequests:0
+  property int historyRequests:0
+  property bool mockFullscreen:false
   Connections {target:service; function onT3Arrival(){t3Arrivals++}}
+  Connections {target:service.notifications; function onKeyboardRequested(){keyboardRequests++} function onHistoryRequested(){historyRequests++}}
+  Component.onCompleted: service.notifications.isScreenFullscreen = function(screen) { return mockFullscreen }
   IpcHandler {
     target:"test"
-    function state():string {return JSON.stringify({loaded:service.loaded,active:service.activeEntries,history:service.historyEntries,refs:Object.keys(service.refs).length,latest:service.latest,arrival:service.arrival,toastCount:service.notifications.toastCount,latestT3:service.latestT3,t3Focused:service.t3Focused,t3Arrivals:t3Arrivals})}
+    function state():string {return JSON.stringify({loaded:service.loaded,active:service.activeEntries,history:service.historyEntries,refs:Object.keys(service.refs).length,latest:service.latest,arrival:service.arrival,toastCount:service.notifications.toastCount,latestT3:service.latestT3,t3Focused:service.t3Focused,t3Arrivals:t3Arrivals,keyboardRequests:keyboardRequests,historyRequests:historyRequests})}
     function focusApp(appId:string):void {service.activeAppId=appId}
     function t3Activity():void {service.t3.activityChanged({id:"thread",status:"completed"})}
     function age(key:string):void {service.notifications.entries=service.entries.map(function(r){if(r.key===key){r.ts=Date.now()/1000-400;r.duration=1}return r})}
@@ -201,6 +252,8 @@ ShellRoot {
     function clearArchive():void {service.clearHistory()}
     function saveState():void {service.save()}
     function enableNotifications(value:string):void {service.notifications.allowed=value==="on"}
+    function setLocked(value:string):void {service.notifications.sessionLocked=value==="on"}
+    function setFullscreen(value:string):void {mockFullscreen=value==="on"}
   }
 }
 ''')

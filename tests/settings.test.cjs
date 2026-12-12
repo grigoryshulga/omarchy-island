@@ -49,14 +49,20 @@ assert.equal(settings.get({musicVisualizationBackground: 'unknown'}, 'musicVisua
 assert.equal(settings.osdAllowed({osdVolume:false}, 'volume'), false);
 assert.equal(settings.osdAllowed({osdVolume:false}, 'download'), true);
 assert.equal(settings.osdAllowed({osdModes:false}, osd.parse(JSON.stringify({icon:'󰂛', message:'DND'})).kind), false);
-// Contextual editors own pins and Overview layout.
-assert.deepEqual(settings.sections.map(section => section.id), ['general', 'panel', 'alerts', 'modules', 'limits']);
+// Contextual editors own pins, player filter and Overview layout.
+assert.deepEqual(settings.sections.map(section => section.id), ['general', 'panel', 'alerts', 'modules', 'agents', 'system']);
 const rows = settings.sections.flatMap(section => section.groups.flatMap(group => group.rows));
 assert.equal(new Set(rows.map(row => row.key)).size, rows.length);
 assert.deepEqual(rows.filter(row => !row.fixed).map(row => row.key).sort(),
-  Object.keys(settings.defaults).filter(key => !key.startsWith('indicator') && !['agentLimitsPins', 'overviewEnabled', 'overviewLayout', 'clockLayout'].includes(key)).sort());
+  Object.keys(settings.defaults).filter(key => !key.startsWith('indicator') && !['agentLimitsPins', 'overviewEnabled', 'overviewLayout', 'clockLayout', 'musicApps'].includes(key)).sort());
 assert.deepEqual(rows.filter(row => row.dependsOn).map(row => [row.key, row.dependsOn]),
-  [['hoverDelay', 'hoverPreview'], ['calendarWeekStart', 'calendarEnabled'], ['t3Responses', 't3Enabled'], ['herdrRemote', 'herdrEnabled'], ['openbotShowUnread', 'openbotEnabled']]);
+  [['hoverDelay', 'hoverPreview'], ['radialBraille', 'cursorEffectsEnabled'], ['calendarWeekStart', 'calendarEnabled'], ['weatherTemperatureUnit', 'weatherEnabled'], ['weatherUnit', 'weatherEnabled'], ['weatherRefreshMinutes', 'weatherEnabled'], ['t3Responses', 't3Enabled'], ['herdrRemote', 'herdrEnabled'], ['openbotShowUnread', 'openbotEnabled']]);
+assert.equal(settings.valid('notificationDuration', 5000), true);
+assert.equal(settings.valid('notificationDuration', 500), false);
+assert.equal(settings.valid('weatherRefreshMinutes', 0), true);
+assert.equal(settings.valid('weatherRefreshMinutes', 121), false);
+assert.equal(settings.valid('musicApps', ['spotify']), true);
+assert.equal(settings.valid('musicApps', ['']), false);
 for (const lang of ['en', 'ru']) {
   const strings = require(`../plugin/i18n/${lang}.json`);
   for (const section of settings.sections) {

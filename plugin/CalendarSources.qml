@@ -11,6 +11,7 @@ ColumnLayout {
   spacing:Design.gap.medium
   RowLayout {
     Layout.fillWidth:true
+    spacing:Design.gap.small
     SectionHeading {Layout.fillWidth:true;title:root.strings.t("ics.sourceList");detail:Commons.I18n.formatNumber((root.subscriptions ? root.subscriptions.sources.length : 0))+" / "+Commons.I18n.formatNumber(6)}
     T3Spinner {visible:(!!root.subscriptions && root.subscriptions.busy);active:visible}
     FeedbackButton {objectName:"calendarRefresh";text:root.strings.t("ics.refresh");focusable:true;enabled:!(!!root.subscriptions && root.subscriptions.busy) && (!!root.subscriptions && root.subscriptions.hasEnabled);onClicked:root.subscriptions.refresh(true)}
@@ -52,6 +53,7 @@ ColumnLayout {
     }
     RowLayout {
       Layout.fillWidth:true
+      spacing:Design.gap.small
       Item {Layout.fillWidth:true}
       FeedbackButton {id:add;objectName:"calendarSourceAdd";text:root.strings.t("ics.add");variant:"primary";focusable:true;enabled:!(!!root.subscriptions && root.subscriptions.busy) && !!name.text.trim() && !!Security.calendarUrl(url.text.trim());onClicked:root.subscriptions.add(name.text.trim(),url.text.trim())}
     }

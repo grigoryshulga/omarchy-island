@@ -16,6 +16,7 @@ Item {
   property real shown: 0
   property real contentShown: 0
   property real closingScale: 1
+  property real leaveDropTarget: 0.65
   property bool ready: false
   readonly property real drawnWidth: (Math.min(seedWidth,targetWidth)+(targetWidth-Math.min(seedWidth,targetWidth))*stretch)*closingScale
   readonly property real drawnHeight: (Math.min(seedHeight,targetHeight)+(targetHeight-Math.min(seedHeight,targetHeight))*stretch)*closingScale
@@ -34,6 +35,7 @@ Item {
       entering.restart()
     } else {
       entering.stop()
+      leaveDropTarget = Math.min(root.drop, 0.65)
       leaving.restart()
     }
   }
@@ -60,7 +62,7 @@ Item {
     ParallelAnimation {
       NumberAnimation { target: root; property: "shown"; to: 0; duration: Preferences.duration(200); easing.type: Easing.OutCubic }
       NumberAnimation { target: root; property: "closingScale"; to: 0.94; duration: Preferences.duration(200); easing.type: Easing.OutCubic }
-      NumberAnimation { target: root; property: "drop"; to: 0.65; duration: Preferences.duration(200); easing.type: Easing.OutCubic }
+      NumberAnimation { target: root; property: "drop"; to: root.leaveDropTarget; duration: Preferences.duration(200); easing.type: Easing.OutCubic }
     }
     ScriptAction { script: { root.stretch = 0; root.drop = 0; root.contentShown = 0 } }
   }

@@ -50,6 +50,6 @@ Item {
       else root.error="reminders.failed"
     }
   }
-  Timer {interval:10000;running:root.allowed;repeat:true;onTriggered:root.refresh()}
+  Timer {interval:60000;running:root.allowed;repeat:true;onTriggered:root.refresh()}
   Timer {interval:1000;running:root.allowed && root.snapshot.length>0;repeat:true;onTriggered:root.now=root.clock()}
 }

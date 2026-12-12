@@ -20,6 +20,7 @@ Item {
   readonly property string currentLabel: strings.t(wallpaperMode ? "wallpapers.current" : "themes.current")
   readonly property var palette: wallpaperMode ? [] : theme.palette
   signal clicked()
+  signal doubleClicked()
 
   // Stack cards in visual order while the list moves between selections.
   z: -Math.abs(offsetFromCenter) + (selected ? 0.001 : 0)
@@ -137,22 +138,26 @@ Item {
         }
       }
 
-      Column {
+      Item {
         id: themeCaption
         width: Math.max(0, artwork.width - Design.gap.medium * 2)
+        height: titleRow.contentHeight + (swatches.visible ? Design.gap.small + swatches.height : 0)
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Design.gap.medium
-        spacing: Design.gap.small
         visible: !root.wallpaperMode && width > 0
-          && artwork.height >= titleRow.height + anchors.bottomMargin
+          && artwork.height >= titleRow.contentHeight + anchors.bottomMargin
 
         Row {
           id: titleRow
           anchors.horizontalCenter: parent.horizontalCenter
+          anchors.top: parent.top
+          readonly property real contentHeight: Math.max(titleLabel.implicitHeight, currentMark.visible ? currentMark.implicitHeight : 0)
+          height: contentHeight
           spacing: Design.gap.tight
 
           PlainText {
+            id: titleLabel
             objectName: "themePreviewTitle"
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, Math.max(0, themeCaption.width
@@ -175,10 +180,13 @@ Item {
         Row {
           id: swatches
           objectName: "themePalette"
+          anchors.horizontalCenter: parent.horizontalCenter
+          anchors.bottom: parent.bottom
           readonly property real diameter: Math.max(0, Math.min(Style.space(12),
             (themeCaption.width - spacing * (root.palette.length - 1)) / Math.max(1, root.palette.length),
-            artwork.height - themeCaption.anchors.bottomMargin - titleRow.height - themeCaption.spacing))
-          anchors.horizontalCenter: parent.horizontalCenter
+            artwork.height - themeCaption.anchors.bottomMargin - titleRow.contentHeight - Design.gap.small))
+          width: root.palette.length > 0 ? root.palette.length * diameter + Math.max(0, root.palette.length - 1) * spacing : 0
+          height: diameter
           spacing: Math.min(Design.gap.tight, themeCaption.width / Math.max(1, 2 * root.palette.length))
           visible: root.palette.length > 0 && diameter > 0
 
@@ -242,5 +250,6 @@ Item {
   TapHandler {
     gesturePolicy: TapHandler.ReleaseWithinBounds
     onTapped: root.clicked()
+    onDoubleTapped: root.doubleClicked()
   }
 }

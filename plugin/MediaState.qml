@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Mpris
+import qs.Commons
 import "Model.js" as Model
 import "MusicVisual.js" as MusicVisual
 
@@ -9,11 +10,17 @@ Item {
   id:root
   property bool allowed:true
   property string error:""
+  property var nativeMediaService: null
   property var audioCommand:["python3",String(Qt.resolvedUrl("bin/audio-envelope")).replace(/^file:\/\//,"")]
   // An empty filter accepts every MPRIS source, including browsers and video.
   property var allowedPlayers: []
   property string preferredPlayer: ""
-  readonly property var players: !allowed ? [] : (Mpris.players ? Mpris.players.values : []).filter(function(p) { return Model.mediaPlayer(p, root.allowedPlayers) })
+  function isProxyPlayer(p) {
+    var dbusName = String(p && p.dbusName || "").toLowerCase()
+    var desktopEntry = String(p && p.desktopEntry || "").toLowerCase()
+    return dbusName.indexOf("playerctld") !== -1 || desktopEntry === "playerctld"
+  }
+  readonly property var players: !allowed ? [] : (Mpris.players ? Mpris.players.values : []).filter(function(p) { return !isProxyPlayer(p) && Model.mediaPlayer(p, root.allowedPlayers) })
   readonly property var player: Model.selectMediaPlayer(players, preferredPlayer, MprisPlaybackState.Stopped)
   readonly property bool playing: player !== null && player.isPlaying
   readonly property bool hasMedia: Model.hasMedia(player,MprisPlaybackState.Stopped)
@@ -72,7 +79,25 @@ Item {
     }
   }
 
-  function selectPlayer(name) { preferredPlayer = name }
+  Connections {
+    target: root.nativeMediaService
+    ignoreUnknownSignals: true
+    function onActivePlayerChanged() {
+      var p = root.nativeMediaService ? root.nativeMediaService.activePlayer : null
+      if (p && !root.isProxyPlayer(p) && p.dbusName && p.dbusName !== root.preferredPlayer)
+        root.preferredPlayer = p.dbusName
+    }
+  }
+  function selectPlayer(name) {
+    preferredPlayer = name
+    if (nativeMediaService && typeof nativeMediaService.selectPlayer === "function") {
+      var target = players.find(function(p) { return p && (p.dbusName === name || String(p.identity || "") === name || String(p.desktopEntry || "") === name) }) || null
+      var key = target && typeof nativeMediaService.playerKey === "function" ? nativeMediaService.playerKey(target) : ""
+      nativeMediaService.selectPlayer(key || String(name || ""))
+    } else {
+      IpcRegistry.call("media", "selectPlayer", [String(name || "")])
+    }
+  }
   function media(action) {
     var p = player
     if (!p) return

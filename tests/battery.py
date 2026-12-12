@@ -31,3 +31,77 @@ else:
     print(r.stdout)
     assert_qml_pass(r, 'BATTERY_PASS')
     assert [json.loads(line) for line in helper.with_suffix('.log').read_text().splitlines()]==[['battery','performance'],['ac','power-saver']]
+
+    limit_qml = root / 'charge_limit.qml'
+    limit_qml.write_text('''import QtQuick
+import QtTest
+import Quickshell
+import Quickshell.Services.UPower
+import qs.Commons as Commons
+import "Island" as Island
+
+ShellRoot {
+  id: scene
+  property var calls: []
+  QtObject {
+    id: limitPower
+    property bool present: true
+    property real fraction: 0.72
+    property string icon: "󰂀"
+    property bool onBattery: false
+    property var device: ({isPresent: true, percentage: 0.72, state: UPowerDeviceState.PendingCharge})
+    property var states: ({Charging: UPowerDeviceState.Charging, Discharging: UPowerDeviceState.Discharging, FullyCharged: UPowerDeviceState.FullyCharged, PendingCharge: UPowerDeviceState.PendingCharge})
+    property real secondsRemaining: 0
+    property var profiles: []
+    property string activeProfile: ""
+    property bool busy: false
+    property string error: ""
+    property bool chargeLimitSupported: false
+    property bool chargeLimitEnabled: false
+    property bool topUpOnce: false
+    property string chargeLimitLabel: "Charge to only 80%"
+    signal profileApplied(bool success)
+    function refresh() {}
+    function toggleChargeLimit() { scene.calls = scene.calls.concat(["limit"]); chargeLimitEnabled = !chargeLimitEnabled }
+    function toggleTopUpOnce() { scene.calls = scene.calls.concat(["topup"]); topUpOnce = !topUpOnce }
+  }
+  Commons.Translations { id: translations; directory: Qt.resolvedUrl("Island/i18n") }
+  FloatingWindow {
+    visible: true; implicitWidth: 420; implicitHeight: 240
+    Island.BatteryOverview {
+      id: row
+      anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 16
+      strings: translations; active: true; power: limitPower
+    }
+  }
+  TestCase {
+    id: test; when: false
+    function check(ok, msg) { if (!ok) { console.log("BATTERY_LIMIT_FAIL:", msg); Qt.quit(); throw new Error(msg) } }
+    function run() {
+      wait(80)
+      var limitRow = findChild(row, "batteryChargeLimitRow")
+      var limitBtn = findChild(row, "batteryChargeLimitButton")
+      var topUpBtn = findChild(row, "batteryTopUpButton")
+      var errTxt = findChild(row, "batteryChargeLimitError")
+      check(!limitRow.visible, "Charge limit row shown when unsupported")
+      limitPower.chargeLimitSupported = true; wait(20)
+      check(limitRow.visible && limitBtn.visible, "Charge limit row hidden when supported")
+      check(limitBtn.activeFocusOnTab && limitBtn.Accessible.name === "Charge to only 80%", "Charge limit button missing accessibility or focus")
+      check(!topUpBtn.visible, "Top-up button shown while charge limit is off")
+      limitBtn.forceActiveFocus(); keyClick(Qt.Key_Return); wait(20)
+      check(limitPower.chargeLimitEnabled && topUpBtn.visible && scene.calls[0] === "limit", "Charge limit toggle failed")
+      topUpBtn.forceActiveFocus(); keyClick(Qt.Key_Space); wait(20)
+      check(limitPower.topUpOnce && topUpBtn.selected && scene.calls[1] === "topup", "Top-up once toggle failed")
+      row.minimal = true; wait(20)
+      check(!limitRow.visible, "Charge limit row shown in minimal mode")
+      row.minimal = false; limitPower.error = "chargeLimit"; wait(20)
+      check(errTxt.visible && errTxt.text !== "", "Charge limit error not shown")
+      console.log("BATTERY_LIMIT_PASS"); Qt.quit()
+    }
+  }
+  Timer { interval: 150; running: true; onTriggered: test.run() }
+}
+''')
+    lr = subprocess.run(['qs', '-p', str(limit_qml), '--no-color'], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=12)
+    print(lr.stdout)
+    assert_qml_pass(lr, 'BATTERY_LIMIT_PASS')

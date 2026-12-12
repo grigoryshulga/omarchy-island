@@ -28,6 +28,7 @@ Island.ModuleView {
       active:root.presentation.active
       rows:root.targetKey ? (root.detailRow ? [root.detailRow] : []) : root.backend ? (root.presentation.expanded || root.presentation.hovering ? root.backend.downloads : root.presentation.alert && root.presentation.alert.downloadPath ? [root.presentation.alert] : []) : []
       service:root.backend;strings:root.presentation.strings;expanded:root.presentation.expanded
+      onCloseRequested:root.closeRequested()
     }
   }
 }

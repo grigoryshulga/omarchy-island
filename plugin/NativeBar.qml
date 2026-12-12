@@ -16,8 +16,62 @@ Item {
 
   property var shell: null
   property var barConfig: ({})
+  property var barWidgetRegistry: null
+  readonly property bool sessionLocked: !!(shell && shell.sessionLocked)
+  property string consoleMonitor: ""
+  property string transparentContrast: ""
+  property var displayCutouts: []
 
   readonly property string islandId: "gshulga.island"
+  readonly property bool panelHostBarWidgets: islandSettings && islandSettings.panelHostBarWidgets === true
+  readonly property bool panelWorkspaces: islandSettings && islandSettings.panelWorkspaces === true
+  readonly property bool panelTray: islandSettings && islandSettings.panelTray === true
+  readonly property bool panelActiveWindow: islandSettings && islandSettings.panelActiveWindow === true
+  readonly property bool panelCamera: islandSettings && islandSettings.panelCamera === true
+  readonly property var leftLayoutEntries: {
+    var result = []
+    if (panelHostBarWidgets) {
+      var layout = barConfig && barConfig.layout ? barConfig.layout : {}
+      for (var s of ["left", "centerBegin"]) {
+        var list = Array.isArray(layout[s]) ? layout[s] : []
+        for (var i = 0; i < list.length; i++) {
+          var id = entryId(list[i])
+          if (id && id !== islandId) result.push({ id: id, settings: entrySettings(list[i]), section: s })
+        }
+      }
+    }
+    if (panelWorkspaces && !result.some(e => e.id === "omarchy.workspaces"))
+      result.unshift({ id: "omarchy.workspaces", settings: {}, section: "left" })
+    if (panelActiveWindow && panelShape === "bar" && !result.some(e => e.id === "omarchy.active-window"))
+      result.push({ id: "omarchy.active-window", settings: {}, section: "left" })
+    return result
+  }
+  readonly property var rightLayoutEntries: {
+    var result = []
+    if (panelHostBarWidgets) {
+      var layout = barConfig && barConfig.layout ? barConfig.layout : {}
+      for (var s of ["centerEnd", "right", "tray"]) {
+        var list = Array.isArray(layout[s]) ? layout[s] : []
+        for (var i = 0; i < list.length; i++) {
+          var id = entryId(list[i])
+          if (id && id !== islandId) result.push({ id: id, settings: entrySettings(list[i]), section: s })
+        }
+      }
+    }
+    if (panelCamera && !result.some(e => e.id === "omarchy.camera"))
+      result.unshift({ id: "omarchy.camera", settings: {}, section: "right" })
+    if (panelTray && !result.some(e => e.id === "omarchy.tray"))
+      result.push({ id: "omarchy.tray", settings: {}, section: "right" })
+    return result
+  }
+  function entryId(entry) { return typeof entry === "string" ? entry : (entry && entry.id ? String(entry.id) : "") }
+  function entrySettings(entry) { return entry && typeof entry === "object" ? entry : {} }
+  function registerClickTarget(target) {}
+  function unregisterClickTarget(target) {}
+  readonly property var panelHotkeys: [
+    "omarchy.audio", "omarchy.bluetooth", "omarchy.network", "omarchy.monitor",
+    "omarchy.power", "omarchy.elsewhen", "omarchy.weather", "omarchy.clock", "omarchy.agents"
+  ]
   readonly property var islandSettings: {
     const layout = barConfig.layout || {}
     for (const section of Util.barSections) {
@@ -42,8 +96,12 @@ Item {
     return sizes
   }
   readonly property string fontFamily: Style.font.family
-  readonly property color barForeground: panelBackground === "oledBlack"
-    ? Design.color(Tokens.readable(Commons.Color.bar.text, background, 7)) : Commons.Color.bar.text
+  readonly property color barForeground: {
+    if (panelBackground === "oledBlack") return Design.color(Tokens.readable(Commons.Color.bar.text, background, 7))
+    if (panelBackground === "transparent" && transparentContrast === "dark") return "#111111"
+    if (panelBackground === "transparent" && transparentContrast === "light") return "#ffffff"
+    return Commons.Color.bar.text
+  }
   readonly property color foreground: barForeground
   readonly property color background: {
     const theme = Commons.Color.bar.background
@@ -56,6 +114,7 @@ Item {
   }
   readonly property color urgent: Commons.Color.bar.active
   readonly property bool foregroundAnimationEnabled: !Style.reduceMotion
+  readonly property bool transparent: panelBackground === "transparent"
 
   property bool barHidden: false
   property real hyprlandOpacity: 1
@@ -68,6 +127,42 @@ Item {
       shell.mutateShellConfig(config => { config.bar.position = edge })
   }
 
+  function drawn() {
+    return panels.instances.length > 0 && panels.instances.every(panel =>
+      panel.visible || root.barHidden || panel.fullscreen)
+  }
+
+  function cycleBackground() {
+    const order = ["theme", "hyprland", "transparent", "oledBlack"]
+    const next = order[(order.indexOf(panelBackground) + 1) % order.length]
+    const widget = islandForIpc(false)
+    if (widget) widget.updateSetting("panelBackground", next)
+    return next
+  }
+
+  function panelWidgetIdAt(region, index) {
+    const slot = Math.round(Number(index)) - 1
+    if (slot < 0 || slot >= panelHotkeys.length) return ""
+    return panelHotkeys[slot]
+  }
+
+  function notchFloorFor(screen) {
+    if (vertical || position !== "top" || !screen || !Array.isArray(displayCutouts)) return 0
+    for (let i = 0; i < displayCutouts.length; i++) {
+      const entry = displayCutouts[i]
+      if (!entry || !entry.height) continue
+      if (entry.output && entry.output !== screen.name) continue
+      const scale = screen.devicePixelRatio || 1
+      return Math.ceil(Number(entry.height) / scale)
+    }
+    return 0
+  }
+
+  function thicknessFor(screen) {
+    if (vertical || !screen) return barSize
+    return Math.max(barSize, notchFloorFor(screen))
+  }
+
   function requestPopout(owner) {
     if (activePopout && activePopout !== owner) activePopout.close()
     activePopout = owner
@@ -78,34 +173,115 @@ Item {
   }
 
   function moduleWidgets(id) {
-    return id === islandId ? panels.instances.map(panel => panel.widget) : []
+    if (id === islandId) return panels.instances.map(panel => panel.widget)
+    var found = []
+    for (var i = 0; i < panels.instances.length; i++) {
+      var panel = panels.instances[i]
+      if (!panel || typeof panel.hostedWidgets !== "function") continue
+      var items = panel.hostedWidgets(id)
+      for (var j = 0; j < items.length; j++) found.push(items[j])
+    }
+    return found
   }
 
-  function islandForIpc() {
+  function hostedWidgetForScreen(id) {
+    var list = moduleWidgets(id)
+    if (!list.length) return null
+    var focusedScreen = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
+    return list.find(w => w.QsWindow && w.QsWindow.window && w.QsWindow.window.screen && w.QsWindow.window.screen.name === focusedScreen) || list[0]
+  }
+
+  function islandForIpc(preferFocused) {
     const widgets = moduleWidgets(islandId)
     const focusedScreen = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
-    return widgets.find(widget => widget.opened)
-      || widgets.find(widget => widget.screenName === focusedScreen)
-      || widgets[0]
+    const focused = widgets.find(widget => widget.screenName === focusedScreen)
+    const opened = widgets.find(widget => widget.opened)
+    return (preferFocused ? (focused || opened) : (opened || focused)) || widgets[0]
+  }
+
+  function openMappedWidget(widget, id) {
+    switch (id) {
+    case islandId: widget.open(); return true
+    case "omarchy.audio": widget.openModuleDetails("controls", { section: "audio" }); return true
+    case "omarchy.bluetooth": widget.openModuleDetails("controls", { section: "bluetooth" }); return true
+    case "omarchy.monitor": widget.openModuleDetails("controls", { section: "monitors" }); return true
+    case "omarchy.network": widget.openModuleDetails("controls", { section: "network" }); return true
+    case "omarchy.power": widget.openModuleDetails("controls", { section: "plugin:omarchy.power" }); return true
+    case "omarchy.agents": widget.openModuleDetails("agentLimits"); return true
+    case "omarchy.clock": widget.openCalendar(); return true
+    case "omarchy.elsewhen": widget.openModuleDetails("timers", { tab: "world" }); return true
+    case "omarchy.weather": widget.openWeather(); return true
+    default: return false
+    }
   }
 
   function summonBarWidget(id) {
-    const widget = id === islandId ? islandForIpc() : null
+    if (id !== islandId) {
+      var hosted = hostedWidgetForScreen(id)
+      if (hosted && typeof hosted.open === "function") { hosted.open(); return true }
+    }
+    const widget = islandForIpc(true)
     if (!widget) return false
-    widget.open()
-    return true
+    return openMappedWidget(widget, id)
   }
 
   function hideBarWidget(id) {
-    const widget = id === islandId ? islandForIpc() : null
+    if (id !== islandId) {
+      var hosted = hostedWidgetForScreen(id)
+      if (hosted && typeof hosted.close === "function") { hosted.close(); return true }
+    }
+    const widget = islandForIpc(false)
     if (!widget) return false
+    if (id !== islandId && panelHotkeys.indexOf(id) < 0) return false
     widget.close()
     return true
   }
 
   function isBarWidgetOpen(id) {
-    const widget = id === islandId ? islandForIpc() : null
-    return !!widget && widget.opened
+    if (id !== islandId) {
+      var hosted = hostedWidgetForScreen(id)
+      if (hosted && "opened" in hosted) return !!hosted.opened
+    }
+    const widget = islandForIpc(false)
+    if (!widget || !widget.opened) return false
+    if (id === islandId) return true
+    if (id === "omarchy.clock") return widget.calendarMode
+    if (id === "omarchy.weather") return widget.weatherMode
+    if (id === "omarchy.audio" || id === "omarchy.bluetooth" || id === "omarchy.monitor" || id === "omarchy.network" || id === "omarchy.power") return widget.controlsMode
+    if (id === "omarchy.agents") return widget.detailPage === "agentLimits"
+    if (id === "omarchy.elsewhen") return widget.detailPage === "timers"
+    return panelHotkeys.indexOf(id) >= 0 && widget.opened
+  }
+
+  function registryComponentFor(id) {
+    if (!barWidgetRegistry || !barWidgetRegistry.widgets) return null
+    const entry = barWidgetRegistry.widgets[id]
+    return entry && entry.component ? entry.component : null
+  }
+
+  function bindFirstPartyServices() {
+    const svc = Preferences.service
+    if (!svc || !shell || typeof shell.firstPartyServiceFor !== "function") return
+    if (svc.indicators) {
+      if ("nightLightService" in svc.indicators) svc.indicators.nightLightService = shell.firstPartyServiceFor("omarchy.nightlight")
+      if ("idleService" in svc.indicators) svc.indicators.idleService = shell.firstPartyServiceFor("omarchy.idle")
+      if ("remoteService" in svc.indicators) svc.indicators.remoteService = shell.firstPartyServiceFor("omarchy.remote-session")
+    }
+    if (svc.mediaState && "nativeMediaService" in svc.mediaState) {
+      svc.mediaState.nativeMediaService = shell.firstPartyServiceFor("omarchy.media")
+    }
+  }
+
+  onShellChanged: bindFirstPartyServices()
+  onSessionLockedChanged: {
+    if (sessionLocked) panels.instances.forEach(panel => panel.widget.close())
+    if (Preferences.service && Preferences.service.notifications && "sessionLocked" in Preferences.service.notifications) {
+      Preferences.service.notifications.sessionLocked = sessionLocked
+    }
+  }
+  Connections {
+    target: Preferences
+    function onServiceChanged() { root.bindFirstPartyServices() }
   }
 
   // Embedded native panels use the same command interface as on the stock bar.
@@ -153,12 +329,43 @@ Item {
     target: "omarchy.bar"
     function syncHidden(): void { hiddenProbe.running = true }
   }
-  IslandIpc { widget: root.islandForIpc() }
+  IslandIpc { widget: root.islandForIpc(false); focusedWidget: root.islandForIpc(true) }
+  ShellIpc {
+    target: "omarchy.clock"
+    function resync(): void { root.moduleWidgets(root.islandId).forEach(w => w.resyncClock()) }
+    function refresh(): void { root.moduleWidgets(root.islandId).forEach(w => w.resyncClock()) }
+    function cycleFormat(): void { const w = root.islandForIpc(true); if (w) w.cycleClockFormat() }
+    function toggleWeekStart(): void {
+      const w = root.islandForIpc(true)
+      if (!w) return
+      const cur = Settings.get(w.settings, "calendarWeekStart")
+      w.updateSetting("calendarWeekStart", cur === "sunday" ? "monday" : "sunday")
+    }
+    function open(): void { const w = root.islandForIpc(true); if (w) w.openCalendar() }
+    function close(): void { const w = root.islandForIpc(false); if (w) w.close() }
+    function toggle(): void { const w = root.islandForIpc(false); if (w) w.toggleCalendar() }
+  }
+
+  FileView {
+    id: cutoutsFile
+    path: "/usr/share/omarchy-platform/display-cutouts.json"
+    watchChanges: true
+    printErrors: false
+    function parse(raw) {
+      try { const data = JSON.parse(raw); return Array.isArray(data) ? data : (data && Array.isArray(data.cutouts) ? data.cutouts : []) }
+      catch (e) { return [] }
+    }
+    onLoaded: root.displayCutouts = parse(text())
+    onLoadFailed: root.displayCutouts = []
+    onFileChanged: reload()
+  }
 
   function refreshOpacity() {
     if (panelBackground === "hyprland") opacityQuery.running = true
+    if (panelBackground === "transparent") contrastQuery.running = true
+    else transparentContrast = ""
   }
-  Component.onCompleted: refreshOpacity()
+  Component.onCompleted: { refreshOpacity(); bindFirstPartyServices() }
   onPanelBackgroundChanged: refreshOpacity()
   Process {
     id: opacityQuery
@@ -167,12 +374,36 @@ Item {
       onStreamFinished: root.hyprlandOpacity = Geometry.parseOpacity(text, root.hyprlandOpacity)
     }
   }
+  Process {
+    id: contrastQuery
+    command: ["omarchy-bar-text-color"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        const value = text.trim().toLowerCase()
+        root.transparentContrast = (value === "dark" || value === "light") ? value : ""
+      }
+    }
+  }
 
   Connections {
     target: Hyprland
     function onRawEvent(event) {
-      if (event && event.name === "fullscreen") Hyprland.refreshToplevels()
-      if (event && event.name === "configreloaded") root.refreshOpacity()
+      const name = event ? String(event.name || "") : ""
+      if (name === "fullscreen" || name === "activewindowv2" || name === "moveworkspacev2" || name === "openwindow" || name === "closewindow") {
+        Hyprland.refreshToplevels()
+        Hyprland.refreshWorkspaces()
+      } else if (name === "activespecial") {
+        const data = String(event.data || "")
+        const comma = data.lastIndexOf(",")
+        const ws = comma >= 0 ? data.slice(0, comma) : data
+        const mon = comma >= 0 ? data.slice(comma + 1) : ""
+        if (ws === "special:qconsole") root.consoleMonitor = mon
+        else if (root.consoleMonitor === mon) root.consoleMonitor = ""
+        Hyprland.refreshMonitors()
+        Hyprland.refreshToplevels()
+      } else if (name === "configreloaded") {
+        root.refreshOpacity()
+      }
     }
   }
 
@@ -185,13 +416,19 @@ Item {
       required property var modelData
       readonly property alias widget: island
       readonly property var monitor: Hyprland.monitorFor(screen)
+      readonly property real screenBarSize: root.thicknessFor(screen)
+      readonly property real screenPanelSize: screenBarSize + root.edgeInset
+      readonly property bool consoleActive: root.consoleMonitor !== "" && root.consoleMonitor === (screen ? screen.name : "")
+      readonly property color panelSurfaceColor: consoleActive ? Commons.Color.bar.background : root.background
       readonly property bool fullscreen: {
-        const workspace = monitor ? monitor.activeWorkspace : null
-        return !!workspace && Hyprland.toplevels.values.some(window =>
-          window.workspace && window.workspace.id === workspace.id
+        const activeId = monitor && monitor.activeWorkspace ? monitor.activeWorkspace.id : null
+        const specialId = monitor && monitor.specialWorkspace ? monitor.specialWorkspace.id : null
+        if (activeId === null && specialId === null) return false
+        return Hyprland.toplevels.values.some(window =>
+          window.workspace && (window.workspace.id === activeId || (specialId !== null && window.workspace.id === specialId))
           && window.lastIpcObject && (Number(window.lastIpcObject.fullscreen) & 2) !== 0)
       }
-      readonly property bool showingPill: !root.barHidden && !fullscreen
+      readonly property bool showingPill: !root.barHidden && !fullscreen && !root.sessionLocked
       onShowingPillChanged: if (!showingPill) island.close()
 
       screen: modelData
@@ -203,13 +440,19 @@ Item {
         left: !root.vertical || root.position === "left"
         right: !root.vertical || root.position === "right"
       }
-      implicitWidth: root.vertical ? root.panelSize : 0
-      implicitHeight: root.vertical ? 0 : root.panelSize
+      implicitWidth: root.vertical ? panel.screenPanelSize : 0
+      implicitHeight: root.vertical ? 0 : panel.screenPanelSize
       exclusionMode: ExclusionMode.Normal
-      exclusiveZone: root.panelSize
+      exclusiveZone: panel.screenPanelSize
       WlrLayershell.namespace: "omarchy-bar"
       WlrLayershell.layer: WlrLayer.Top
-      mask: Region { item: pill.visible && island.pillInteractive ? pill : null }
+      mask: Region {
+        regions: [
+          Region { item: pill.visible && island.pillInteractive ? pill : null },
+          Region { item: leftWing.visible ? leftWing : null },
+          Region { item: rightWing.visible ? rightWing : null }
+        ]
+      }
 
       ScreenMoveRemap { id: remap; window: panel }
 
@@ -218,23 +461,111 @@ Item {
         anchors.fill: parent
         visible: root.panelShape === "bar" && pill.visible
         opacity: pill.opacity
-        color: root.background
+        color: panel.panelSurfaceColor
+      }
+
+      function hostedWidgets(id) {
+        var out = []
+        for (var r of [leftWingRepeater, rightWingRepeater]) {
+          for (var i = 0; i < r.count; i++) {
+            var loader = r.itemAt(i)
+            if (loader && loader.widgetId === id && loader.item) out.push(loader.item)
+          }
+        }
+        return out
+      }
+
+      ContainerSurface {
+        id: leftWing
+        objectName: "islandPanelLeftWing"
+        visible: panel.showingPill && !root.vertical && leftWingRow.implicitWidth > 0
+        x: Style.gapsOut
+        y: root.position === "top" ? root.edgeInset : 0
+        width: leftWingRow.implicitWidth + (root.panelShape === "bar" ? 0 : 2 * Design.gap.small)
+        height: panel.screenBarSize
+        color: root.panelShape === "bar" ? "transparent" : panel.panelSurfaceColor
+        radius: root.panelShape === "pill" ? Design.cardRadius : 0
+        Row {
+          id: leftWingRow
+          anchors.centerIn: parent
+          spacing: Design.gap.tight
+          Repeater {
+            id: leftWingRepeater
+            model: root.leftLayoutEntries
+            Loader {
+              required property var modelData
+              readonly property string widgetId: modelData.id
+              readonly property var widgetComp: root.registryComponentFor(widgetId)
+              active: !!widgetComp
+              sourceComponent: widgetComp
+              anchors.verticalCenter: parent.verticalCenter
+              function applyProps() {
+                if (!item) return
+                if ("fixedEdge" in item) item.fixedEdge = "left"
+                if ("inTraySection" in item) item.inTraySection = modelData.section === "tray"
+                if ("bar" in item) item.bar = root
+                if ("moduleName" in item) item.moduleName = modelData.id
+                if ("settings" in item) item.settings = modelData.settings || ({})
+              }
+              onLoaded: { applyProps(); Qt.callLater(applyProps) }
+            }
+          }
+        }
+      }
+
+      ContainerSurface {
+        id: rightWing
+        objectName: "islandPanelRightWing"
+        visible: panel.showingPill && !root.vertical && rightWingRow.implicitWidth > 0
+        x: parent.width - width - Style.gapsOut
+        y: root.position === "top" ? root.edgeInset : 0
+        width: rightWingRow.implicitWidth + (root.panelShape === "bar" ? 0 : 2 * Design.gap.small)
+        height: panel.screenBarSize
+        color: root.panelShape === "bar" ? "transparent" : panel.panelSurfaceColor
+        radius: root.panelShape === "pill" ? Design.cardRadius : 0
+        Row {
+          id: rightWingRow
+          anchors.centerIn: parent
+          spacing: Design.gap.tight
+          Repeater {
+            id: rightWingRepeater
+            model: root.rightLayoutEntries
+            Loader {
+              required property var modelData
+              readonly property string widgetId: modelData.id
+              readonly property var widgetComp: root.registryComponentFor(widgetId)
+              active: !!widgetComp
+              sourceComponent: widgetComp
+              anchors.verticalCenter: parent.verticalCenter
+              function applyProps() {
+                if (!item) return
+                if ("fixedEdge" in item) item.fixedEdge = "right"
+                if ("inTraySection" in item) item.inTraySection = modelData.section === "tray"
+                if ("bar" in item) item.bar = root
+                if ("moduleName" in item) item.moduleName = modelData.id
+                if ("settings" in item) item.settings = modelData.settings || ({})
+              }
+              onLoaded: { applyProps(); Qt.callLater(applyProps) }
+            }
+          }
+        }
       }
 
       Item {
         id: pill
         objectName: "islandPill"
+        readonly property real dpr: panel.devicePixelRatio || 1
         width: root.vertical ? root.barSize : Math.min(parent.width, Math.ceil(island.implicitWidth))
-        height: root.vertical ? Math.min(parent.height, Math.ceil(island.implicitHeight)) : root.barSize
-        x: root.vertical ? (root.position === "left" ? root.edgeInset : 0) : (parent.width - width) / 2
-        y: root.vertical ? (parent.height - height) / 2 : (root.position === "top" ? root.edgeInset : 0)
+        height: root.vertical ? Math.min(parent.height, Math.ceil(island.implicitHeight)) : panel.screenBarSize
+        x: root.vertical ? (root.position === "left" ? root.edgeInset : 0) : Math.round((parent.width - width) / 2 * dpr) / dpr
+        y: root.vertical ? Math.round((parent.height - height) / 2 * dpr) / dpr : (root.position === "top" ? root.edgeInset : 0)
         opacity: island.pillOpacity
         visible: panel.showingPill && opacity > 0
 
         ContainerSurface {
           anchors.fill: parent
           visible: root.panelShape === "pill"
-          color: root.background
+          color: panel.panelSurfaceColor
           radius: Design.cardRadius
         }
 
@@ -242,7 +573,7 @@ Item {
           objectName: "islandNotchBackdrop"
           anchors.fill: parent
           visible: root.panelShape === "notch"
-          color: root.background
+          color: panel.panelSurfaceColor
           radius: Design.cardRadius
           topLeftRadius: root.position === "top" || root.position === "left" ? 0 : radius
           topRightRadius: root.position === "top" || root.position === "right" ? 0 : radius

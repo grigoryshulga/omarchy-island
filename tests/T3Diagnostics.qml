@@ -25,7 +25,7 @@ ShellRoot {
     id:window
     visible:true;implicitWidth:400;implicitHeight:360
     Island.SettingsView {
-      id:settings;anchors.fill:parent;category:3
+      id:settings;anchors.fill:parent;category:4
       strings:strings;settings:({t3Enabled:true,t3Responses:true})
       modules:({t3:backend})
     }

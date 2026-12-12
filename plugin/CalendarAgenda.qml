@@ -21,6 +21,7 @@ ColumnLayout {
   }
   RowLayout {
     Layout.fillWidth:true
+    spacing:Design.gap.small
     SectionHeading {Layout.fillWidth:true;title:root.strings.t("ics.events");detail:root.selectedKey ? new Date(root.selectedKey+"T12:00:00").toLocaleDateString(root.locale,"d MMM") : ""}
     T3Spinner {visible:(!!root.subscriptions && root.subscriptions.busy);active:visible}
   }

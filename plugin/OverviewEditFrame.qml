@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import qs.Commons
 import "OverviewModel.mjs" as Overview
 
-Rectangle {
+ContainerSurface {
   id:root
   required property string entryKey
   required property var definition

@@ -60,7 +60,7 @@ Item {
     anchors.fill: parent
     visible: root.hasProgress
     spacing:Design.gap.small
-    PlainText {text:root.displayGlyph;font.pixelSize:Style.font.icon;color:Design.accent}
+    PlainText {Layout.alignment:Qt.AlignVCenter;verticalAlignment:Text.AlignVCenter;text:root.displayGlyph;font.pixelSize:Style.font.icon;color:Design.accent}
     ShaderEffect {
       objectName:"brailleGaugeField"
       Layout.fillWidth:true
@@ -74,7 +74,7 @@ Item {
       vertexShader:Qt.resolvedUrl("shaders/gauge.vert.qsb")
       fragmentShader:Qt.resolvedUrl("shaders/gauge.frag.qsb")
     }
-    PlainText {Layout.maximumWidth:Style.space(70);Layout.preferredWidth:Math.min(Style.space(70),Math.max(percentMeasure.implicitWidth,implicitWidth));elide:Text.ElideRight;horizontalAlignment:Text.AlignRight;text:root.valueText || Commons.I18n.formatNumber(Math.round(root.value*100))+"%";typeRole:"caption"}
+    PlainText {Layout.alignment:Qt.AlignVCenter;Layout.maximumWidth:Style.space(70);Layout.preferredWidth:Math.min(Style.space(70),Math.max(percentMeasure.implicitWidth,implicitWidth));elide:Text.ElideRight;horizontalAlignment:Text.AlignRight;verticalAlignment:Text.AlignVCenter;text:root.valueText || Commons.I18n.formatNumber(Math.round(root.value*100))+"%";typeRole:"caption"}
   }
   RowLayout {
     id: eventRow
@@ -90,6 +90,8 @@ Item {
     Component {id:eventDissolve;BrailleDissolve {amount:1-root.eventShown}}
     PlainText {
       objectName:"islandOsdEventIcon"
+      Layout.alignment:Qt.AlignVCenter
+      verticalAlignment:Text.AlignVCenter
       text:root.currentEvent.glyph
       font.pixelSize:Style.font.icon
       color:Design.accent
@@ -98,6 +100,8 @@ Item {
       objectName:"islandOsdMessage"
       Layout.fillWidth:true
       Layout.minimumWidth:0
+      Layout.alignment:Qt.AlignVCenter
+      verticalAlignment:Text.AlignVCenter
       visible:root.currentEvent.message!==""
       text:root.currentEvent.message
       font.bold:root.currentEvent.kind==="layout"

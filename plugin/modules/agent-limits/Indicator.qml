@@ -17,8 +17,10 @@ Island.ModuleView {
     id:limitIndicatorText
     anchors.centerIn:parent
     width:Math.max(0,parent.width-2*root.sidePadding);elide:Text.ElideRight;typeRole:"bar"
+    font.family:root.presentation.bar ? root.presentation.bar.fontFamily : Style.font.family
+    verticalAlignment:Text.AlignVCenter
     text:root.backend && root.backend.tightest ? "󰧑 "+Commons.I18n.formatNumber(Math.round(root.backend.tightest.remaining))+"%"+(root.backend.tightest.stale ? " ·" : "") : ""
-    color:root.backend && root.backend.tightest && root.backend.tightest.remaining<=Math.min(Preferences.get("agentLimitsWarning"),Preferences.get("agentLimitsCritical")) ? Design.barDanger : Design.barText
+    color:root.backend && root.backend.tightest && root.backend.tightest.remaining<=Math.min(Preferences.get("agentLimitsWarning"),Preferences.get("agentLimitsCritical")) ? Design.barDanger : (root.presentation.bar ? root.presentation.bar.barForeground : Design.barText)
   }
   FeedbackButton {
     objectName:"moduleIndicatorAction"
