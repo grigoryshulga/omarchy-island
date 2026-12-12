@@ -32,6 +32,9 @@ Item {
   }
   readonly property var anchorWindow:anchorItem ? anchorItem.QsWindow.window : null
   readonly property string position:bar ? bar.position : "top"
+  readonly property bool notchMode:!!bar && "panelShape" in bar && bar.panelShape === "notch"
+  readonly property real notchShoulderRadius:notchMode && "notchShoulderRadius" in bar ? bar.notchShoulderRadius : 0
+  readonly property real notchRadius:notchMode && Style.cornerRadius > 0 ? Math.max(Design.cardRadius, "pillRadius" in bar ? bar.pillRadius : 0) : Design.cardRadius
   readonly property real thickness:bar ? ("panelSize" in bar ? bar.panelSize : bar.barSize) : Style.bar.sizeHorizontal
   readonly property point anchorPosition: {
     anchorWatcher.transform
@@ -70,20 +73,37 @@ Item {
     WlrLayershell.layer:WlrLayer.Overlay
     WlrLayershell.keyboardFocus:WlrKeyboardFocus.None
     mask:Region {item:root.presented && card.opacity>0 ? card : null}
+    NotchShape {
+      objectName:"islandDictationNotchShape"
+      visible:root.notchMode
+      x:card.x
+      y:card.y
+      width:card.width
+      height:card.height
+      opacity:card.opacity
+      transformOrigin:card.transformOrigin
+      scale:card.scale
+      edge:root.position
+      radius:root.notchRadius
+      shoulderRadius:root.notchShoulderRadius
+      fillColor:Design.canvas
+      borderColor:Border.color(Design.popupBorder)
+      borderWidth:Math.max(Border.bottom(Design.popupBorder), Border.left(Design.popupBorder))
+    }
     ContainerSurface {
       id:card
       objectName:"islandDictationOsd"
       readonly property real gap:Style.gapsOut
       readonly property var available:Geometry.available(root.position,parent.width,parent.height,root.thickness,gap)
       readonly property var targetOrigin:Geometry.origin(root.position,parent.width,parent.height,root.thickness,gap,width,height,root.anchorPosition.x+root.anchorItem.width/2,root.anchorPosition.y+root.anchorItem.height/2)
-      x:Math.round(targetOrigin.x)
-      y:Math.round(targetOrigin.y)
+      x:Math.round(root.notchMode && Geometry.vertical(root.position) ? (root.position === "right" ? parent.width - width : 0) : targetOrigin.x)
+      y:Math.round(root.notchMode && !Geometry.vertical(root.position) ? (root.position === "bottom" ? parent.height - height : 0) : targetOrigin.y)
       width:Math.min(Style.space(256),available.width)
       height:Math.min(Math.max(Style.space(40),Design.lineHeight("caption")+2*Design.gap.tight),available.height)
       radius:Design.cardRadius
-      color:Design.canvas
-      borderSpec:Design.popupBorder
-      transformOrigin:Item.Center
+      color:root.notchMode ? "transparent" : Design.canvas
+      borderSpec:root.notchMode ? Border.flat("transparent", 0) : Design.popupBorder
+      transformOrigin:root.notchMode ? (root.position === "bottom" ? Item.Bottom : root.position === "left" ? Item.Left : root.position === "right" ? Item.Right : Item.Top) : Item.Center
       scale:0.93+0.07*root.shown
       opacity:root.panelConfigured ? root.shown : 0
       RowLayout {

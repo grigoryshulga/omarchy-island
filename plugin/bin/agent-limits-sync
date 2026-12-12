@@ -34,7 +34,8 @@ CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
 STATE_HOME = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state"))
 DATA_HOME = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share"))
 CONFIG = CONFIG_HOME / "omarchy/agent-limits.json"
-CACHE = STATE_HOME / "omarchy/agent-limits/data.json"
+CACHE = STATE_HOME / "omarchy/island/agent-limits/data.json"
+LEGACY_CACHE = STATE_HOME / "omarchy/agent-limits/data.json"
 AGENT_RECORDS = STATE_HOME / "omarchy/agents/usage"
 # DeepSeek publishes no usage API (only /user/balance), so requests and cost for
 # it come from the harness session logs that actually made the calls.
@@ -70,7 +71,8 @@ AGY_CLI_TIMEOUT = 45
 # a git fetch, and Anthropic rate-limits its usage endpoint readily. A popup
 # reopened a minute later must not repeat either, so a recent answer is reused
 # and a failure is remembered for longer than a success.
-LIVE_LIMITS_STATE = RUNTIME_DIR / "live-limits.json"
+LIVE_LIMITS_STATE = STATE_HOME / "omarchy/island/agent-limits/live-limits.json"
+LEGACY_LIVE_LIMITS_STATE = RUNTIME_DIR / "live-limits.json"
 LIVE_LIMITS_TTL = {"claude": 300, "codex": 240, "antigravity": 900}
 LIVE_LIMITS_BACKOFF = 600
 LIVE_LIMITS_BACKOFF_BY_PROVIDER = {"antigravity": 900}
@@ -815,14 +817,23 @@ NATIVE_LIMIT_COLLECTORS = {
 
 
 def live_limits_state() -> dict[str, Any]:
-    state = read_json(LIVE_LIMITS_STATE, {})
+    path = LIVE_LIMITS_STATE if LIVE_LIMITS_STATE.exists() else LEGACY_LIVE_LIMITS_STATE
+    state = read_json(path, {})
     return state if isinstance(state, dict) else {}
 
 
 def remember_live_limits(provider_id: str, payload: dict[str, Any]) -> None:
     with LIVE_LIMITS_LOCK:
         state = live_limits_state()
-        state[provider_id] = payload
+        entry = dict(payload)
+        existing = state.get(provider_id)
+        if isinstance(existing, dict) and not entry.get("limits"):
+            last_limits = existing.get("limits") if isinstance(existing.get("limits"), list) and existing.get("limits") else existing.get("lastLimits")
+            if isinstance(last_limits, list) and last_limits:
+                entry["lastLimits"] = last_limits
+                entry["lastPlan"] = bounded_text(existing.get("plan") or existing.get("lastPlan"), 40)
+                entry["lastFetchedAt"] = number(existing.get("fetchedAt") or existing.get("lastFetchedAt"))
+        state[provider_id] = entry
         try:
             atomic_json(LIVE_LIMITS_STATE, state)
         except OSError:
@@ -887,11 +898,21 @@ def native_provider(provider_id: str, config: dict[str, Any],
         provider["limitsCheckedAt"] = int(number(probe_state.get("fetchedAt")) * 1000)
     prev = previous if isinstance(previous, dict) else {}
     prev_limits = prev.get("limits") if isinstance(prev.get("limits"), list) and prev.get("limits") else []
-    if not record and not live_limits and not ledger and not prev_limits:
+    saved_probe_limits = []
+    saved_probe_plan = ""
+    saved_probe_checked_at = 0
+    if isinstance(probe_state, dict):
+        raw_saved = probe_state.get("limits") if isinstance(probe_state.get("limits"), list) and probe_state.get("limits") else probe_state.get("lastLimits")
+        if isinstance(raw_saved, list) and raw_saved:
+            saved_probe_limits = [item for item in raw_saved if isinstance(item, dict)]
+            saved_probe_plan = bounded_text(probe_state.get("plan") or probe_state.get("lastPlan"), 40)
+            saved_probe_checked_at = int(number(probe_state.get("fetchedAt") or probe_state.get("lastFetchedAt")) * 1000)
+    fallback_limits = prev_limits or saved_probe_limits
+    if not record and not live_limits and not ledger and not fallback_limits:
         provider["status"] = "unavailable"
         provider["error"] = limits_error or "Omarchy agent record is not available yet"
         return provider
-    provider["plan"] = live_plan or bounded_text(record.get("tierLabel"), 40) or bounded_text(prev.get("plan"), 40)
+    provider["plan"] = live_plan or bounded_text(record.get("tierLabel"), 40) or bounded_text(prev.get("plan"), 40) or saved_probe_plan
     if live_limits:
         provider["limits"] = live_limits
         provider["limitsSource"] = "live"
@@ -907,13 +928,13 @@ def native_provider(provider_id: str, config: dict[str, Any],
                 except ValueError:
                     pass
             provider["stale"] = bool(record.get("limitsStale")) or bool(provider["limits"])
-        elif prev_limits:
+        elif fallback_limits:
             # Preserve the last known live/cached limits on transient failure so
             # pinned quota windows do not vanish from Overview.
-            provider["limits"] = prev_limits
-            provider["limitsSource"] = bounded_text(prev.get("limitsSource"), 20)
-            provider["limitsCheckedAt"] = integer(prev.get("limitsCheckedAt"))
-            provider["syncedAt"] = integer(prev.get("syncedAt"))
+            provider["limits"] = fallback_limits
+            provider["limitsSource"] = bounded_text(prev.get("limitsSource"), 20) or "live"
+            provider["limitsCheckedAt"] = integer(prev.get("limitsCheckedAt")) or saved_probe_checked_at
+            provider["syncedAt"] = integer(prev.get("syncedAt")) or saved_probe_checked_at
             provider["stale"] = True
             provider["error"] = limits_error or bounded_text(record.get("usageStatusText"))
         else:
@@ -1907,7 +1928,7 @@ def preserve_on_error(fresh: dict[str, Any], previous: dict[str, Any], message: 
 
 def sync() -> dict[str, Any]:
     config = load_config()
-    previous_cache = read_json(CACHE, empty_cache())
+    previous_cache = read_json(CACHE if CACHE.exists() else LEGACY_CACHE, empty_cache())
     previous = {p.get("id"): p for p in previous_cache.get("providers", []) if isinstance(p, dict)}
     ordered = [p for p in provider_order(config) if config["providers"][p].get("enabled", True)]
     enabled = set(ordered)
@@ -2045,7 +2066,7 @@ def main() -> int:
     if args.command == "snapshot":
         print(json.dumps(read_json(CACHE, empty_cache()), ensure_ascii=False))
         return 0
-    lock_path = STATE_HOME / "omarchy/agent-limits/sync.lock"
+    lock_path = CACHE.parent / "sync.lock"
     lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(lock_path.parent, 0o700)
     with lock_path.open("a+") as lock:

@@ -1123,6 +1123,15 @@ class AntigravityCollectorTests(unittest.TestCase):
             self.assertEqual(run.call_count, 2)
             self.assertEqual(still_stale["limits"], provider["limits"])
 
+            # Even if data.json is cleared or missing on restart, persistent live-limits
+            # retains lastLimits so Antigravity quotas never vanish during backoff.
+            MODULE.CACHE.unlink()
+            recovered = MODULE.sync()["providers"][0]
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(recovered["limits"], provider["limits"])
+            self.assertEqual(recovered["plan"], "Ultra")
+            self.assertTrue(recovered["stale"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,7 +5,7 @@ const validators = {clockLayout:ClockLayout.valid};
 // Settings accepted by the Island UI. Unknown shell-entry metadata is preserved.
 var defaults = {
   clockLayout: null,
-  panelShape: "pill", panelBackground: "theme",
+  panelShape: "pill", panelBackground: "theme", panelAutoHide: false,
   panelHostBarWidgets: false, panelWorkspaces: false, panelTray: false, panelActiveWindow: false, panelCamera: false,
   hoverPreview: true, hoverDelay: 140, openingPage: "overview",
   suppressFullscreenToasts: true, externalActivitiesEnabled: true,
@@ -58,7 +58,8 @@ var sections = [
   {id:"panel",groups:[
     {id:"appearance",rows:[
       {key:"panelShape",type:"choice"},
-      {key:"panelBackground",type:"choice"}
+      {key:"panelBackground",type:"choice"},
+      {key:"panelAutoHide"}
     ]},
     {id:"panelWidgets",rows:[
       {key:"panelHostBarWidgets"},

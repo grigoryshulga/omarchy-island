@@ -90,8 +90,11 @@ PanelWindow {
   readonly property real contentFit: morphing && fitEventContent
     ? 1 - Math.min(1, Math.max(0, layoutWidth - drawnWidth, layoutHeight - drawnHeight) / Style.space(12)) : 1
   readonly property real entranceOffset: morphing ? 0 : reveal.offsetY
-  readonly property color anchorColor: morphing && bar ? bar.background : Design.canvas
+  readonly property bool notchMode: !!bar && "panelShape" in bar && bar.panelShape === "notch"
+  readonly property real notchShoulderRadius: notchMode && "notchShoulderRadius" in bar ? bar.notchShoulderRadius : 0
   readonly property real anchorRadius: morphing && bar && "pillRadius" in bar && bar.pillRadius > 0 ? bar.pillRadius : Design.cardRadius
+  readonly property real notchCardRadius: notchMode && Style.cornerRadius > 0 ? Math.max(Design.cardRadius, anchorRadius, Style.space(20)) : Design.cardRadius
+  readonly property color anchorColor: morphing && bar ? bar.background : Design.canvas
   readonly property color cardColor: morphing ? Qt.rgba(
     interpolate(anchorColor.r, Design.canvas.r), interpolate(anchorColor.g, Design.canvas.g),
     interpolate(anchorColor.b, Design.canvas.b), interpolate(anchorColor.a, Design.canvas.a)) : Design.canvas
@@ -219,6 +222,16 @@ PanelWindow {
       x = position === "right" ? destination.x+clampW-widthAtDestination : destination.x
       y += (clampH-heightAtDestination)/2
     } else if (position === "bottom") y += clampH-heightAtDestination
+    if (notchMode) {
+      var sideMargin = margin + notchShoulderRadius
+      if (Geometry.vertical(position)) {
+        x = position === "right" ? sw - widthAtDestination : 0
+        y = Math.max(sideMargin, Math.min(y, sh - heightAtDestination - sideMargin))
+      } else {
+        x = Math.max(sideMargin, Math.min(x, sw - widthAtDestination - sideMargin))
+        y = position === "bottom" ? sh - heightAtDestination : 0
+      }
+    }
     if (morphing && anchorWindow) {
       // The anchor window is a thin strip. Translate its local rectangle to
       // the popup's output coordinates before interpolating the two cards.
@@ -226,10 +239,10 @@ PanelWindow {
       const anchorY = anchorCenter.y - anchorItem.height / 2 + (position === "bottom" ? sh - anchorWindow.height : 0)
       // Hold the screen-facing edge in place while the card grows inward.
       var dockX = x, dockY = y
-      if (position === "left") dockX = anchorX
-      else if (position === "right") dockX = anchorX + anchorItem.width - widthAtDestination
-      else if (position === "bottom") dockY = anchorY + anchorItem.height - heightAtDestination
-      else dockY = anchorY
+      if (position === "left") dockX = notchMode ? 0 : anchorX
+      else if (position === "right") dockX = notchMode ? sw - widthAtDestination : anchorX + anchorItem.width - widthAtDestination
+      else if (position === "bottom") dockY = notchMode ? sh - heightAtDestination : anchorY + anchorItem.height - heightAtDestination
+      else dockY = notchMode ? 0 : anchorY
       x = x + (dockX - x) * dockBlend
       y = y + (dockY - y) * dockBlend
       x = interpolate(anchorX, x)
@@ -260,16 +273,32 @@ PanelWindow {
         root.close()
       }
     }
+    NotchShape {
+      objectName: "islandPopupNotchShape"
+      visible: root.notchMode
+      x: card.x
+      y: card.y
+      width: card.width
+      height: card.height
+      opacity: card.opacity
+      edge: root.position
+      radius: root.morphing ? root.interpolate(root.anchorRadius, root.notchCardRadius) : root.notchCardRadius
+      shoulderRadius: root.notchShoulderRadius
+      fillColor: card.surfaceColor
+      borderColor: Border.color(root.borderSpec)
+      borderWidth: Math.max(Border.bottom(root.borderSpec), Border.left(root.borderSpec))
+    }
     ContainerSurface {
       id: card
       objectName: "islandPopupCard"
+      property color surfaceColor: root.cardColor
+      Behavior on surfaceColor { enabled: root.paintOpen && root.shown>0.99; ColorAnimation {duration: Preferences.duration(120)} }
       x: root.cardOrigin.x + (Geometry.vertical(root.position) ? (root.position === "right" ? -1 : 1)*root.entranceOffset : 0)
       y: root.cardOrigin.y + (Geometry.vertical(root.position) ? 0 : (root.position === "bottom" ? -1 : 1)*root.entranceOffset)
       width: root.drawnWidth
       height: root.drawnHeight
-      color: root.cardColor
-      Behavior on color { enabled: root.paintOpen && root.shown>0.99; ColorAnimation {duration: Preferences.duration(120)} }
-      borderSpec: root.borderSpec
+      color: root.notchMode ? "transparent" : surfaceColor
+      borderSpec: root.notchMode ? Border.flat("transparent", 0) : root.borderSpec
       radius: root.morphing ? root.interpolate(root.anchorRadius, Design.cardRadius) : Design.cardRadius
       opacity: root.morphing ? root.anchorCoverage : root.shown
       clip: true

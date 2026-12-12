@@ -620,6 +620,8 @@ BarWidget {
   }
   // Keep popout coordination without the bar marking the clock as its owner.
   Item {id:popupCoordinator;readonly property bool pinned:root.pinned;function close(){root.close()}}
+  readonly property bool barShapeMode: standalone && !!bar && "panelShape" in bar && bar.panelShape === "bar"
+  readonly property bool notchShapeMode: standalone && !!bar && "panelShape" in bar && bar.panelShape === "notch"
   IslandPopup {
     id: preview
     objectName: "islandPopup"
@@ -629,8 +631,8 @@ BarWidget {
     triggerMode: root.pinned ? "click" : "hover"
     centerOnBar: root.standalone
     alignmentItem: root.standalone ? trigger : clockLabel
-    morphFromAnchor: root.standalone && (root.pinned || (root.showAlert && !root.hoverOpen))
-    forwardAnchorClicks: !root.standalone
+    morphFromAnchor: root.standalone && !root.barShapeMode && (root.pinned || (root.notchShapeMode && root.hoverOpen) || (root.showAlert && !root.hoverOpen))
+    forwardAnchorClicks: !root.standalone || root.barShapeMode
     // The hover header is always present. Open before measuring its layout;
     // a hidden surface cannot polish the first preview's content height.
     open: root.pinned || root.hoverOpen || (root.showAlert && !root.stripNotification)

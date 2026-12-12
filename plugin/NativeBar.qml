@@ -99,6 +99,7 @@ Item {
   readonly property int baseBarSize: vertical ? Style.bar.sizeVertical : Style.bar.sizeHorizontal
   readonly property string panelShape: Settings.get(islandSettings, "panelShape")
   readonly property string panelBackground: Settings.get(islandSettings, "panelBackground")
+  readonly property bool panelAutoHide: Settings.get(islandSettings, "panelAutoHide")
   readonly property var islandMetrics: Geometry.islandMetrics(panelShape, baseBarSize, vertical, Style.cornerRadius, Design.gap.medium, Design.gap.small)
   readonly property int barSize: islandMetrics.thickness
   readonly property int edgeInset: islandMetrics.edgeInset
@@ -449,6 +450,36 @@ Item {
           && window.lastIpcObject && (Number(window.lastIpcObject.fullscreen) & 2) !== 0)
       }
       readonly property bool showingPill: !root.barHidden && !fullscreen && !root.sessionLocked
+      readonly property bool revealWanted: !root.panelAutoHide || hotEdgeHover.hovered || leftWingHover.hovered || rightWingHover.hovered
+        || island.barPointerHovered || island.popupOpen || island.showOsd || island.showAlert || island.hoverOpen || island.pinned || root.activePopout !== null
+      property bool revealHeld: false
+      onRevealWantedChanged: {
+        if (revealWanted) {
+          autoHideGrace.stop()
+          revealHeld = true
+        } else if (root.panelAutoHide) {
+          autoHideGrace.restart()
+        } else {
+          revealHeld = false
+        }
+      }
+      Timer {
+        id: autoHideGrace
+        interval: 320
+        onTriggered: if (!panel.revealWanted) panel.revealHeld = false
+      }
+      readonly property bool panelRevealed: !root.panelAutoHide || revealWanted || revealHeld
+      property real revealProgress: panelRevealed ? 1 : 0
+      Behavior on revealProgress {
+        NumberAnimation {
+          duration: Preferences.panelDuration(panel.panelRevealed ? 220 : 180)
+          easing.type: Easing.OutCubic
+        }
+      }
+      readonly property real autoHideTravel: panel.screenPanelSize + Style.space(4)
+      readonly property real autoHideShiftX: root.vertical ? (root.position === "right" ? 1 : -1) * (1 - revealProgress) * autoHideTravel : 0
+      readonly property real autoHideShiftY: root.vertical ? 0 : (root.position === "bottom" ? 1 : -1) * (1 - revealProgress) * autoHideTravel
+      readonly property real autoHideOpacity: root.panelAutoHide ? Math.min(1, revealProgress * 1.4) : 1
       property bool remapping: false
       onShowingPillChanged: if (!showingPill) island.close()
       onScreenChanged: if (visible && !remapping) {
@@ -468,23 +499,36 @@ Item {
       implicitWidth: root.vertical ? panel.screenPanelSize : 0
       implicitHeight: root.vertical ? 0 : panel.screenPanelSize
       exclusionMode: ExclusionMode.Normal
-      exclusiveZone: panel.screenPanelSize
+      exclusiveZone: root.panelAutoHide ? 0 : panel.screenPanelSize
       WlrLayershell.namespace: "omarchy-bar"
-      WlrLayershell.layer: WlrLayer.Top
+      WlrLayershell.layer: root.panelAutoHide ? WlrLayer.Overlay : WlrLayer.Top
       mask: Region {
         regions: [
-          Region { item: pill.visible && island.pillInteractive ? pill : null },
-          Region { item: leftWing.visible ? leftWing : null },
-          Region { item: rightWing.visible ? rightWing : null }
+          Region { item: hotEdge.visible ? hotEdge : null },
+          Region { item: panel.revealProgress > 0.05 && pill.visible && island.pillInteractive ? pill : null },
+          Region { item: panel.revealProgress > 0.05 && leftWing.visible ? leftWing : null },
+          Region { item: panel.revealProgress > 0.05 && rightWing.visible ? rightWing : null }
         ]
+      }
+
+      Item {
+        id: hotEdge
+        objectName: "islandAutoHideHotEdge"
+        visible: root.panelAutoHide && panel.showingPill
+        x: root.vertical ? (root.position === "right" ? parent.width - Style.space(4) : 0) : 0
+        y: root.vertical ? 0 : (root.position === "bottom" ? parent.height - Style.space(4) : 0)
+        width: root.vertical ? Style.space(4) : parent.width
+        height: root.vertical ? parent.height : Style.space(4)
+        HoverHandler { id: hotEdgeHover }
       }
 
       Rectangle {
         objectName: "islandBarBackdrop"
         anchors.fill: parent
-        visible: root.panelShape === "bar" && pill.visible
-        opacity: pill.opacity
+        visible: root.panelShape === "bar" && panel.showingPill && (!root.panelAutoHide || panel.revealProgress > 0)
+        opacity: panel.autoHideOpacity
         color: panel.panelSurfaceColor
+        transform: Translate { x: panel.autoHideShiftX; y: panel.autoHideShiftY }
       }
 
       function hostedWidgets(id) {
@@ -501,7 +545,10 @@ Item {
       Rectangle {
         id: leftWing
         objectName: "islandPanelLeftWing"
-        visible: panel.showingPill && (root.vertical ? leftWingRow.implicitHeight > 0 : leftWingRow.implicitWidth > 0)
+        visible: panel.showingPill && (!root.panelAutoHide || panel.revealProgress > 0) && (root.vertical ? leftWingRow.implicitHeight > 0 : leftWingRow.implicitWidth > 0)
+        opacity: panel.autoHideOpacity
+        transform: Translate { x: panel.autoHideShiftX; y: panel.autoHideShiftY }
+        HoverHandler { id: leftWingHover }
         x: root.vertical ? (root.position === "left" ? root.edgeInset : 0) : Style.gapsOut
         y: root.vertical ? Style.gapsOut : (root.position === "top" ? root.edgeInset : 0)
         width: root.vertical ? root.barSize : (leftWingRow.implicitWidth + 2 * root.wingPadding)
@@ -547,7 +594,10 @@ Item {
       Rectangle {
         id: rightWing
         objectName: "islandPanelRightWing"
-        visible: panel.showingPill && (root.vertical ? rightWingRow.implicitHeight > 0 : rightWingRow.implicitWidth > 0)
+        visible: panel.showingPill && (!root.panelAutoHide || panel.revealProgress > 0) && (root.vertical ? rightWingRow.implicitHeight > 0 : rightWingRow.implicitWidth > 0)
+        opacity: panel.autoHideOpacity
+        transform: Translate { x: panel.autoHideShiftX; y: panel.autoHideShiftY }
+        HoverHandler { id: rightWingHover }
         x: root.vertical ? (root.position === "left" ? root.edgeInset : 0) : (parent.width - width - Style.gapsOut)
         y: root.vertical ? (parent.height - height - Style.gapsOut) : (root.position === "top" ? root.edgeInset : 0)
         width: root.vertical ? root.barSize : (rightWingRow.implicitWidth + 2 * root.wingPadding)
@@ -600,6 +650,7 @@ Item {
         x: root.vertical ? (root.position === "right" ? parent.width - size : 0) : pill.x - size
         y: root.vertical ? pill.y - size : (root.position === "bottom" ? parent.height - size : 0)
         rotation: root.position === "top" ? 0 : root.position === "bottom" ? 90 : root.position === "left" ? 180 : 90
+        transform: Translate { x: panel.autoHideShiftX; y: panel.autoHideShiftY }
       }
 
       NotchEar {
@@ -612,6 +663,7 @@ Item {
         x: root.vertical ? (root.position === "right" ? parent.width - size : 0) : pill.x + pill.width
         y: root.vertical ? pill.y + pill.height : (root.position === "bottom" ? parent.height - size : 0)
         rotation: root.position === "top" ? 270 : root.position === "bottom" ? 180 : root.position === "left" ? 270 : 0
+        transform: Translate { x: panel.autoHideShiftX; y: panel.autoHideShiftY }
       }
 
       Item {
@@ -622,8 +674,9 @@ Item {
         height: root.vertical ? Math.min(parent.height, Math.ceil(island.implicitHeight)) : panel.screenBarSize
         x: root.vertical ? (root.position === "left" ? root.edgeInset : 0) : Math.round((parent.width - width) / 2 * dpr) / dpr
         y: root.vertical ? Math.round((parent.height - height) / 2 * dpr) / dpr : (root.position === "top" ? root.edgeInset : 0)
-        opacity: island.pillOpacity
+        opacity: island.pillOpacity * panel.autoHideOpacity
         visible: panel.showingPill && opacity > 0
+        transform: Translate { x: panel.autoHideShiftX; y: panel.autoHideShiftY }
 
         ContainerSurface {
           objectName: "islandPillBackdrop"

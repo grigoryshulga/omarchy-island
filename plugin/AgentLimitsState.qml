@@ -7,7 +7,7 @@ Item {
   id:root
   property bool allowed:Preferences.get("agentLimitsEnabled") && Preferences.get("overviewEnabled")
   property string collector:String(Qt.resolvedUrl("bin/agent-limits-sync")).replace(/^file:\/\//,"")
-  property string statePath:(Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME")+"/.local/state")+"/omarchy/agent-limits/data.json"
+  property string statePath:(Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME")+"/.local/state")+"/omarchy/island/agent-limits/data.json"
   property var cache:({schemaVersion:1,providers:[],state:"loading"})
   property var catalog:[]
   property var automatic:[]
@@ -36,9 +36,9 @@ Item {
     configure.command=[collector,"configure",id,action].concat(action==="connect" ? ["--secret-name",secret,"--region",region] : [])
     configure.running=true
   }
-  Component.onCompleted:if(allowed) {loadCatalog();refresh()}
+  Component.onCompleted:if(allowed) loadCatalog()
   onAllowedChanged: {
-    if(allowed) {snapshot.reload();loadCatalog();refresh()}
+    if(allowed) {snapshot.reload();loadCatalog()}
     else {sync.running=false;configure.running=false;cache=({schemaVersion:1,providers:[],state:"loading"});automatic=[];catalog=[];error=""}
   }
   FileView {
@@ -72,7 +72,6 @@ Item {
       if(!root.allowed) return
       if(code!==0) root.error="configure"
       else if(command[1]==="configure") {root.error="";root.refresh()}
-      else root.refresh()
     }
   }
   // Poll as well as watching: the shared writer replaces the inode atomically.

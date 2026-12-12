@@ -252,6 +252,7 @@
   "settings.group.appearance": "Appearance",
   "settings.panelShape": "Island shape",
   "settings.panelBackground": "Island background",
+  "settings.panelAutoHide": "Auto-hide panel until hover or alert",
   "settings.appearance.notch": "Notch",
   "settings.appearance.pill": "Pill",
   "settings.appearance.bar": "Bar",

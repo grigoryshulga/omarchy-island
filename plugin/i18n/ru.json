@@ -256,6 +256,7 @@
   "settings.group.appearance": "Внешний вид",
   "settings.panelShape": "Форма острова",
   "settings.panelBackground": "Фон острова",
+  "settings.panelAutoHide": "Автоскрытие панели (выезжает по наведению и событиям)",
   "settings.appearance.notch": "Notch · у края",
   "settings.appearance.pill": "Pill · таблетка",
   "settings.appearance.bar": "Bar · полоса",
