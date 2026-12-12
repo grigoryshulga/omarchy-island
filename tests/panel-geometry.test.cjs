@@ -25,4 +25,42 @@ for (const edge of ['top','bottom','left','right']) {
   assert(p.x>=8 && p.x+size.width<=312);
   assert(p.y>=8 && p.y+size.height<=472);
 }
+
+// Dynamic Island (126x37 pt, 11 pt top inset, stadium radius) and MacBook Notch proportions.
+const pill = g.islandMetrics('pill', 26, false, 16, 10, 6);
+assert.equal(pill.thickness, 34);
+assert.equal(pill.edgeInset, 10);
+assert.equal(pill.radius, 17);
+assert.equal(pill.shoulderRadius, 0);
+assert(pill.minCoreLength + 2 * pill.endPadding >= Math.round(pill.thickness * 3.3));
+assert(pill.minCoreLength + 2 * pill.endPadding <= Math.round(pill.thickness * 3.6));
+
+const notch = g.islandMetrics('notch', 26, false, 16, 10, 6);
+assert.equal(notch.thickness, 34);
+assert.equal(notch.edgeInset, 0);
+assert.equal(notch.radius, 15);
+assert.equal(notch.shoulderRadius, 10);
+assert(notch.minCoreLength + 2 * notch.endPadding >= Math.round(notch.thickness * 4.4));
+
+const sharpPill = g.islandMetrics('pill', 26, false, 0, 10, 6);
+assert.equal(sharpPill.radius, 0);
+assert.equal(sharpPill.wingRadius, 0);
+assert.equal(sharpPill.endPadding, 10);
+
+const sharpNotch = g.islandMetrics('notch', 26, false, 0, 10, 6);
+assert.equal(sharpNotch.radius, 0);
+assert.equal(sharpNotch.shoulderRadius, 0);
+assert.equal(sharpNotch.wingRadius, 0);
+
+const bar = g.islandMetrics('bar', 26, false, 16, 10, 6);
+assert.equal(bar.thickness, 26);
+assert.equal(bar.edgeInset, 0);
+assert.equal(bar.radius, 0);
+assert.equal(bar.minCoreLength, 0);
+
+const vPill = g.islandMetrics('pill', 30, true, 16, 10, 6);
+assert.equal(vPill.thickness, 34);
+assert.equal(vPill.radius, 17);
+assert(vPill.minVerticalLength >= 100);
+
 console.log('PASS: popup placement at all panel edges and clock positions, including small screens.');

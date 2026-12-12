@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
@@ -95,10 +96,19 @@ Item {
   }
   readonly property string position: Geometry.positions.includes(barConfig.position) ? barConfig.position : "top"
   readonly property bool vertical: Geometry.vertical(position)
-  readonly property int barSize: vertical ? Style.bar.sizeVertical : Style.bar.sizeHorizontal
+  readonly property int baseBarSize: vertical ? Style.bar.sizeVertical : Style.bar.sizeHorizontal
   readonly property string panelShape: Settings.get(islandSettings, "panelShape")
   readonly property string panelBackground: Settings.get(islandSettings, "panelBackground")
-  readonly property int edgeInset: panelShape === "pill" ? Style.space(6) : 0
+  readonly property var islandMetrics: Geometry.islandMetrics(panelShape, baseBarSize, vertical, Style.cornerRadius, Design.gap.medium, Design.gap.small)
+  readonly property int barSize: islandMetrics.thickness
+  readonly property int edgeInset: islandMetrics.edgeInset
+  readonly property real pillRadius: islandMetrics.radius
+  readonly property real notchShoulderRadius: islandMetrics.shoulderRadius
+  readonly property real pillEndPadding: islandMetrics.endPadding
+  readonly property real pillMinCoreLength: islandMetrics.minCoreLength
+  readonly property real pillMinVerticalLength: islandMetrics.minVerticalLength
+  readonly property real wingPadding: islandMetrics.wingPadding
+  readonly property real wingRadius: islandMetrics.wingRadius
   readonly property int panelSize: barSize + edgeInset
   readonly property var screenBarSizes: {
     const sizes = {}
@@ -488,16 +498,22 @@ Item {
         return out
       }
 
-      ContainerSurface {
+      Rectangle {
         id: leftWing
         objectName: "islandPanelLeftWing"
         visible: panel.showingPill && (root.vertical ? leftWingRow.implicitHeight > 0 : leftWingRow.implicitWidth > 0)
         x: root.vertical ? (root.position === "left" ? root.edgeInset : 0) : Style.gapsOut
         y: root.vertical ? Style.gapsOut : (root.position === "top" ? root.edgeInset : 0)
-        width: root.vertical ? root.barSize : (leftWingRow.implicitWidth + (root.panelShape === "bar" ? 0 : 2 * Design.gap.small))
-        height: root.vertical ? (leftWingRow.implicitHeight + (root.panelShape === "bar" ? 0 : 2 * Design.gap.small)) : panel.screenBarSize
+        width: root.vertical ? root.barSize : (leftWingRow.implicitWidth + 2 * root.wingPadding)
+        height: root.vertical ? (leftWingRow.implicitHeight + 2 * root.wingPadding) : panel.screenBarSize
         color: root.panelShape === "bar" ? "transparent" : panel.panelSurfaceColor
-        radius: root.panelShape === "pill" ? Design.cardRadius : 0
+        radius: root.panelShape === "bar" ? 0 : root.wingRadius
+        topLeftRadius: root.panelShape === "notch" && (root.position === "top" || root.position === "left") ? 0 : radius
+        topRightRadius: root.panelShape === "notch" && (root.position === "top" || root.position === "right") ? 0 : radius
+        bottomLeftRadius: root.panelShape === "notch" && (root.position === "bottom" || root.position === "left") ? 0 : radius
+        bottomRightRadius: root.panelShape === "notch" && (root.position === "bottom" || root.position === "right") ? 0 : radius
+        border.width: root.panelShape === "pill" && root.panelBackground === "oledBlack" && !panel.consoleActive ? 1 : 0
+        border.color: Qt.rgba(1, 1, 1, 0.10)
         Grid {
           id: leftWingRow
           anchors.centerIn: parent
@@ -528,16 +544,22 @@ Item {
         }
       }
 
-      ContainerSurface {
+      Rectangle {
         id: rightWing
         objectName: "islandPanelRightWing"
         visible: panel.showingPill && (root.vertical ? rightWingRow.implicitHeight > 0 : rightWingRow.implicitWidth > 0)
         x: root.vertical ? (root.position === "left" ? root.edgeInset : 0) : (parent.width - width - Style.gapsOut)
         y: root.vertical ? (parent.height - height - Style.gapsOut) : (root.position === "top" ? root.edgeInset : 0)
-        width: root.vertical ? root.barSize : (rightWingRow.implicitWidth + (root.panelShape === "bar" ? 0 : 2 * Design.gap.small))
-        height: root.vertical ? (rightWingRow.implicitHeight + (root.panelShape === "bar" ? 0 : 2 * Design.gap.small)) : panel.screenBarSize
+        width: root.vertical ? root.barSize : (rightWingRow.implicitWidth + 2 * root.wingPadding)
+        height: root.vertical ? (rightWingRow.implicitHeight + 2 * root.wingPadding) : panel.screenBarSize
         color: root.panelShape === "bar" ? "transparent" : panel.panelSurfaceColor
-        radius: root.panelShape === "pill" ? Design.cardRadius : 0
+        radius: root.panelShape === "bar" ? 0 : root.wingRadius
+        topLeftRadius: root.panelShape === "notch" && (root.position === "top" || root.position === "left") ? 0 : radius
+        topRightRadius: root.panelShape === "notch" && (root.position === "top" || root.position === "right") ? 0 : radius
+        bottomLeftRadius: root.panelShape === "notch" && (root.position === "bottom" || root.position === "left") ? 0 : radius
+        bottomRightRadius: root.panelShape === "notch" && (root.position === "bottom" || root.position === "right") ? 0 : radius
+        border.width: root.panelShape === "pill" && root.panelBackground === "oledBlack" && !panel.consoleActive ? 1 : 0
+        border.color: Qt.rgba(1, 1, 1, 0.10)
         Grid {
           id: rightWingRow
           anchors.centerIn: parent
@@ -568,6 +590,30 @@ Item {
         }
       }
 
+      NotchEar {
+        id: notchEarStart
+        objectName: "islandNotchEarStart"
+        visible: pill.visible && root.panelShape === "notch" && root.notchShoulderRadius > 0 && panel.panelSurfaceColor.a > 0
+        opacity: pill.opacity
+        size: root.notchShoulderRadius
+        fillColor: panel.panelSurfaceColor
+        x: root.vertical ? (root.position === "right" ? parent.width - size : 0) : pill.x - size
+        y: root.vertical ? pill.y - size : (root.position === "bottom" ? parent.height - size : 0)
+        rotation: root.position === "top" ? 0 : root.position === "bottom" ? 90 : root.position === "left" ? 180 : 90
+      }
+
+      NotchEar {
+        id: notchEarEnd
+        objectName: "islandNotchEarEnd"
+        visible: pill.visible && root.panelShape === "notch" && root.notchShoulderRadius > 0 && panel.panelSurfaceColor.a > 0
+        opacity: pill.opacity
+        size: root.notchShoulderRadius
+        fillColor: panel.panelSurfaceColor
+        x: root.vertical ? (root.position === "right" ? parent.width - size : 0) : pill.x + pill.width
+        y: root.vertical ? pill.y + pill.height : (root.position === "bottom" ? parent.height - size : 0)
+        rotation: root.position === "top" ? 270 : root.position === "bottom" ? 180 : root.position === "left" ? 270 : 0
+      }
+
       Item {
         id: pill
         objectName: "islandPill"
@@ -580,10 +626,14 @@ Item {
         visible: panel.showingPill && opacity > 0
 
         ContainerSurface {
+          objectName: "islandPillBackdrop"
           anchors.fill: parent
           visible: root.panelShape === "pill"
           color: panel.panelSurfaceColor
-          radius: Design.cardRadius
+          roundingPower: 2
+          radius: root.pillRadius
+          border.width: root.panelBackground === "oledBlack" && !panel.consoleActive ? 1 : 0
+          border.color: Qt.rgba(1, 1, 1, 0.10)
         }
 
         Rectangle {
@@ -591,7 +641,7 @@ Item {
           anchors.fill: parent
           visible: root.panelShape === "notch"
           color: panel.panelSurfaceColor
-          radius: Design.cardRadius
+          radius: root.pillRadius
           topLeftRadius: root.position === "top" || root.position === "left" ? 0 : radius
           topRightRadius: root.position === "top" || root.position === "right" ? 0 : radius
           bottomLeftRadius: root.position === "bottom" || root.position === "left" ? 0 : radius
@@ -645,6 +695,29 @@ Item {
             text: root.tooltipText
           }
         }
+      }
+    }
+  }
+
+  component NotchEar: Shape {
+    id: ear
+    property real size: 10
+    property color fillColor: "black"
+    width: size
+    height: size
+    transformOrigin: Item.Center
+    preferredRendererType: Shape.CurveRenderer
+    ShapePath {
+      strokeWidth: 0
+      strokeColor: "transparent"
+      fillColor: ear.fillColor
+      startX: 0; startY: 0
+      PathLine { x: ear.size; y: 0 }
+      PathLine { x: ear.size; y: ear.size }
+      PathArc {
+        x: 0; y: 0
+        radiusX: ear.size; radiusY: ear.size
+        direction: PathArc.Counterclockwise
       }
     }
   }

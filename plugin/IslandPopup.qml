@@ -91,6 +91,7 @@ PanelWindow {
     ? 1 - Math.min(1, Math.max(0, layoutWidth - drawnWidth, layoutHeight - drawnHeight) / Style.space(12)) : 1
   readonly property real entranceOffset: morphing ? 0 : reveal.offsetY
   readonly property color anchorColor: morphing && bar ? bar.background : Design.canvas
+  readonly property real anchorRadius: morphing && bar && "pillRadius" in bar && bar.pillRadius > 0 ? bar.pillRadius : Design.cardRadius
   readonly property color cardColor: morphing ? Qt.rgba(
     interpolate(anchorColor.r, Design.canvas.r), interpolate(anchorColor.g, Design.canvas.g),
     interpolate(anchorColor.b, Design.canvas.b), interpolate(anchorColor.a, Design.canvas.a)) : Design.canvas
@@ -269,7 +270,7 @@ PanelWindow {
       color: root.cardColor
       Behavior on color { enabled: root.paintOpen && root.shown>0.99; ColorAnimation {duration: Preferences.duration(120)} }
       borderSpec: root.borderSpec
-      radius: Design.cardRadius
+      radius: root.morphing ? root.interpolate(root.anchorRadius, Design.cardRadius) : Design.cardRadius
       opacity: root.morphing ? root.anchorCoverage : root.shown
       clip: true
       // Empty parts of the card should never count as an outside click.

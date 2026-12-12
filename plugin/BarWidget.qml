@@ -36,8 +36,11 @@ BarWidget {
   Behavior on osdShown {NumberAnimation {duration:Preferences.panelDuration(root.showOsd ? 240 : 200);easing.type:Easing.OutCubic}}
   readonly property real indicatorGutter: vertical ? 0 : Math.max(leftIndicators.implicitWidth,rightIndicators.implicitWidth)>0 ? Math.max(leftIndicators.implicitWidth,rightIndicators.implicitWidth)+Style.space(11) : 0
   readonly property real indicatorGap: Style.space(11 - 5 * osdShown)
-  readonly property real leftInset: Design.gap.medium + (leftIndicators.implicitWidth > 0 ? leftIndicators.implicitWidth + indicatorGap : 0)
-  readonly property real rightInset: Design.gap.medium + (rightIndicators.implicitWidth > 0 ? rightIndicators.implicitWidth + indicatorGap : 0)
+  readonly property real standaloneEndPadding: standalone && bar && "pillEndPadding" in bar ? bar.pillEndPadding : Design.gap.medium
+  readonly property real standaloneMinCoreWidth: standalone && !vertical && bar && "pillMinCoreLength" in bar ? bar.pillMinCoreLength : 0
+  readonly property real standaloneMinVerticalHeight: standalone && vertical && bar && "pillMinVerticalLength" in bar ? bar.pillMinVerticalLength : 0
+  readonly property real leftInset: standaloneEndPadding + (leftIndicators.implicitWidth > 0 ? leftIndicators.implicitWidth + indicatorGap : 0)
+  readonly property real rightInset: standaloneEndPadding + (rightIndicators.implicitWidth > 0 ? rightIndicators.implicitWidth + indicatorGap : 0)
   property var execute:function(argv){Util.execArgv(argv)}
   function activateIndicator(mode) {
     if (mode==="update") {
@@ -388,11 +391,11 @@ BarWidget {
   }
   readonly property real clockHeight: standalone && !showOsd && osdShown <= 0
     ? clockMeasure.implicitHeight : Math.max(clockMeasure.implicitHeight, Style.space(40))
-  readonly property real standaloneWidth: Math.max(clockMeasure.implicitWidth, showOsd || osdShown > 0 ? osdGauge.implicitWidth : 0)
+  readonly property real standaloneWidth: Math.max(standaloneMinCoreWidth, clockMeasure.implicitWidth, showOsd || osdShown > 0 ? osdGauge.implicitWidth : 0)
     + leftInset + rightInset
   implicitWidth: vertical ? barSize : Math.min(Style.space(600), standalone ? standaloneWidth
     : Math.max(Style.space(fixedEdge === "center" ? 360 : 0), clockMeasure.implicitWidth + 2*indicatorGutter + Style.space(fixedEdge === "center" ? 120 : 32), showAlert ? Style.space(420) : 0, showOsd ? osdMeasure.implicitWidth+2*indicatorGutter+Style.space(50) : 0))
-  implicitHeight: vertical ? Math.max(standalone ? 0 : Style.space(80),
+  implicitHeight: vertical ? Math.max(standalone ? standaloneMinVerticalHeight : Style.space(80),
     (standalone ? clockHeight : clockMeasure.implicitHeight) + leftIndicators.implicitHeight + rightIndicators.implicitHeight + Style.space(24)) : barSize
   Behavior on implicitWidth { NumberAnimation { duration: Preferences.panelDuration(180); easing.type: Easing.OutCubic } }
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
