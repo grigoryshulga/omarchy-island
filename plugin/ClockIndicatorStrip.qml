@@ -84,7 +84,7 @@ GridLayout {
       readonly property bool interactive:!root.editing && visible && live && modelData.kind==="indicator"
       property var registeredBar:null
       function syncRegistration() {
-        if (!root || !cell) return
+        if (typeof root === "undefined" || !root || typeof cell === "undefined" || !cell) return
         var next=interactive && modelData.id!=="now" && root.bar && root.bar.registerClickTarget ? root.bar : null
         if (next===registeredBar) return
         if (registeredBar) registeredBar.unregisterClickTarget(cell)
@@ -245,6 +245,7 @@ GridLayout {
           IndicatorButton {
             id:primary
             objectName:"islandNowIndicator"
+            readonly property var activity:nowGroup.activity
             focusable:true
             iconText:NowActivity.glyph(nowGroup.activity)
             text:root.vertical ? "" : nowGroup.description.label.replace(/\s+/g," ").trim()

@@ -76,7 +76,7 @@ Window {
         objectName:"islandWindowSettings"
         windowMode:true
         searchQuery:searchField.text
-        strings:root.host ? root.host.strings : translations
+        strings:(root.host && root.host.strings) || translations
         settings:root.host ? root.host.settings : ({})
         service:root.host ? root.host.service : null
         bar:root.host ? root.host.bar : null

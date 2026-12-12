@@ -66,8 +66,18 @@ Item {
   }
   function entryId(entry) { return typeof entry === "string" ? entry : (entry && entry.id ? String(entry.id) : "") }
   function entrySettings(entry) { return entry && typeof entry === "object" ? entry : {} }
+  property bool traySectionDragActive: false
+  property bool traySectionPopoutOpen: false
+  property var clickTargets: []
+  readonly property var layoutConfig: barConfig && barConfig.layout ? barConfig.layout : ({})
   function registerClickTarget(target) {}
   function unregisterClickTarget(target) {}
+  function notePopoutCard(card) {}
+  function popoutCardFor(owner) { return null }
+  function switchPanelFrom(owner, direction) { return false }
+  function targetBelongsToWindow(target, window) {
+    return !!target && !!window && !!target.QsWindow && target.QsWindow.window === window
+  }
   readonly property var panelHotkeys: [
     "omarchy.audio", "omarchy.bluetooth", "omarchy.network", "omarchy.monitor",
     "omarchy.power", "omarchy.elsewhen", "omarchy.weather", "omarchy.clock", "omarchy.agents"
@@ -429,10 +439,15 @@ Item {
           && window.lastIpcObject && (Number(window.lastIpcObject.fullscreen) & 2) !== 0)
       }
       readonly property bool showingPill: !root.barHidden && !fullscreen && !root.sessionLocked
+      property bool remapping: false
       onShowingPillChanged: if (!showingPill) island.close()
+      onScreenChanged: if (visible && !remapping) {
+        remapping = true
+        Qt.callLater(function() { if (panel) panel.remapping = false })
+      }
 
       screen: modelData
-      visible: !root.barHidden && !remap.remapping
+      visible: !root.barHidden && !remapping
       color: "transparent"
       anchors {
         top: root.vertical || root.position === "top"
@@ -453,8 +468,6 @@ Item {
           Region { item: rightWing.visible ? rightWing : null }
         ]
       }
-
-      ScreenMoveRemap { id: remap; window: panel }
 
       Rectangle {
         objectName: "islandBarBackdrop"
@@ -478,17 +491,20 @@ Item {
       ContainerSurface {
         id: leftWing
         objectName: "islandPanelLeftWing"
-        visible: panel.showingPill && !root.vertical && leftWingRow.implicitWidth > 0
-        x: Style.gapsOut
-        y: root.position === "top" ? root.edgeInset : 0
-        width: leftWingRow.implicitWidth + (root.panelShape === "bar" ? 0 : 2 * Design.gap.small)
-        height: panel.screenBarSize
+        visible: panel.showingPill && (root.vertical ? leftWingRow.implicitHeight > 0 : leftWingRow.implicitWidth > 0)
+        x: root.vertical ? (root.position === "left" ? root.edgeInset : 0) : Style.gapsOut
+        y: root.vertical ? Style.gapsOut : (root.position === "top" ? root.edgeInset : 0)
+        width: root.vertical ? root.barSize : (leftWingRow.implicitWidth + (root.panelShape === "bar" ? 0 : 2 * Design.gap.small))
+        height: root.vertical ? (leftWingRow.implicitHeight + (root.panelShape === "bar" ? 0 : 2 * Design.gap.small)) : panel.screenBarSize
         color: root.panelShape === "bar" ? "transparent" : panel.panelSurfaceColor
         radius: root.panelShape === "pill" ? Design.cardRadius : 0
-        Row {
+        Grid {
           id: leftWingRow
           anchors.centerIn: parent
-          spacing: Design.gap.tight
+          columns: root.vertical ? 1 : -1
+          rows: root.vertical ? -1 : 1
+          columnSpacing: Design.gap.tight
+          rowSpacing: Design.gap.tight
           Repeater {
             id: leftWingRepeater
             model: root.leftLayoutEntries
@@ -498,10 +514,9 @@ Item {
               readonly property var widgetComp: root.registryComponentFor(widgetId)
               active: !!widgetComp
               sourceComponent: widgetComp
-              anchors.verticalCenter: parent.verticalCenter
               function applyProps() {
                 if (!item) return
-                if ("fixedEdge" in item) item.fixedEdge = "left"
+                if ("fixedEdge" in item) item.fixedEdge = root.vertical ? "top" : "left"
                 if ("inTraySection" in item) item.inTraySection = modelData.section === "tray"
                 if ("bar" in item) item.bar = root
                 if ("moduleName" in item) item.moduleName = modelData.id
@@ -516,17 +531,20 @@ Item {
       ContainerSurface {
         id: rightWing
         objectName: "islandPanelRightWing"
-        visible: panel.showingPill && !root.vertical && rightWingRow.implicitWidth > 0
-        x: parent.width - width - Style.gapsOut
-        y: root.position === "top" ? root.edgeInset : 0
-        width: rightWingRow.implicitWidth + (root.panelShape === "bar" ? 0 : 2 * Design.gap.small)
-        height: panel.screenBarSize
+        visible: panel.showingPill && (root.vertical ? rightWingRow.implicitHeight > 0 : rightWingRow.implicitWidth > 0)
+        x: root.vertical ? (root.position === "left" ? root.edgeInset : 0) : (parent.width - width - Style.gapsOut)
+        y: root.vertical ? (parent.height - height - Style.gapsOut) : (root.position === "top" ? root.edgeInset : 0)
+        width: root.vertical ? root.barSize : (rightWingRow.implicitWidth + (root.panelShape === "bar" ? 0 : 2 * Design.gap.small))
+        height: root.vertical ? (rightWingRow.implicitHeight + (root.panelShape === "bar" ? 0 : 2 * Design.gap.small)) : panel.screenBarSize
         color: root.panelShape === "bar" ? "transparent" : panel.panelSurfaceColor
         radius: root.panelShape === "pill" ? Design.cardRadius : 0
-        Row {
+        Grid {
           id: rightWingRow
           anchors.centerIn: parent
-          spacing: Design.gap.tight
+          columns: root.vertical ? 1 : -1
+          rows: root.vertical ? -1 : 1
+          columnSpacing: Design.gap.tight
+          rowSpacing: Design.gap.tight
           Repeater {
             id: rightWingRepeater
             model: root.rightLayoutEntries
@@ -536,10 +554,9 @@ Item {
               readonly property var widgetComp: root.registryComponentFor(widgetId)
               active: !!widgetComp
               sourceComponent: widgetComp
-              anchors.verticalCenter: parent.verticalCenter
               function applyProps() {
                 if (!item) return
-                if ("fixedEdge" in item) item.fixedEdge = "right"
+                if ("fixedEdge" in item) item.fixedEdge = root.vertical ? "bottom" : "right"
                 if ("inTraySection" in item) item.inTraySection = modelData.section === "tray"
                 if ("bar" in item) item.bar = root
                 if ("moduleName" in item) item.moduleName = modelData.id
