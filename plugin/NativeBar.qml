@@ -483,7 +483,59 @@ Item {
           && window.lastIpcObject && (Number(window.lastIpcObject.fullscreen) & 2) !== 0)
       }
       readonly property bool showingPill: !root.barHidden && !fullscreen && !root.sessionLocked
-      readonly property bool revealWanted: !root.panelAutoHide || hotEdgeHover.hovered
+      property string draggingWidgetId: ""
+      property string dragSourceZone: ""
+      property string dragTargetZone: ""
+      property int dragTargetIndex: -1
+      property point dragPoint: Qt.point(0, 0)
+      readonly property bool widgetDragging: draggingWidgetId !== ""
+      function slotBoundsFor(wing) {
+        if (!wing || typeof wing.slotBounds !== "function") return []
+        return wing.slotBounds(panel.contentItem)
+      }
+      function beginWidgetDrag(widgetId, sourceZone, sourceItem, localPoint) {
+        if (!widgetId || !root.panelHostBarWidgets) return
+        if (sourceItem && sourceItem.item && sourceItem.item.opened === true && typeof sourceItem.item.close === "function")
+          sourceItem.item.close()
+        root.hideTooltip(root.tooltipTarget)
+        draggingWidgetId = widgetId
+        dragSourceZone = sourceZone
+        var pt = sourceItem ? sourceItem.mapToItem(panel.contentItem, localPoint.x, localPoint.y) : Qt.point(0, 0)
+        updateWidgetDrag(pt)
+      }
+      function updateWidgetDrag(scenePoint) {
+        if (!widgetDragging) return
+        dragPoint = scenePoint
+        var slotsByZone = {
+          left: slotBoundsFor(leftWing),
+          centerBegin: slotBoundsFor(centerBeginWing),
+          centerEnd: slotBoundsFor(centerEndWing),
+          right: slotBoundsFor(rightWing)
+        }
+        var drop = PanelLayout.resolveBarDrop(
+          root.vertical ? scenePoint.y : scenePoint.x,
+          root.vertical ? panel.height : panel.width,
+          root.vertical ? pill.y : pill.x,
+          root.vertical ? (pill.y + pill.height) : (pill.x + pill.width),
+          slotsByZone,
+          draggingWidgetId)
+        dragTargetZone = drop.zone
+        dragTargetIndex = drop.index
+      }
+      function finishWidgetDrag() {
+        var id = draggingWidgetId
+        var zone = dragTargetZone
+        var index = dragTargetIndex
+        cancelWidgetDrag()
+        if (id && zone) root.moveBarWidget(id, zone, index)
+      }
+      function cancelWidgetDrag() {
+        draggingWidgetId = ""
+        dragSourceZone = ""
+        dragTargetZone = ""
+        dragTargetIndex = -1
+      }
+      readonly property bool revealWanted: !root.panelAutoHide || panel.widgetDragging || hotEdgeHover.hovered
         || leftWing.hovered || centerBeginWing.hovered || centerEndWing.hovered || rightWing.hovered
         || island.barPointerHovered || island.popupOpen || island.showOsd || island.showAlert || island.hoverOpen || island.pinned || root.activePopout !== null
       property bool revealHeld: false
@@ -538,6 +590,7 @@ Item {
       WlrLayershell.layer: root.panelAutoHide ? WlrLayer.Overlay : WlrLayer.Top
       mask: Region {
         regions: [
+          Region { item: panel.widgetDragging ? panel.contentItem : null },
           Region { item: hotEdge.visible ? hotEdge : null },
           Region { item: panel.revealProgress > 0.05 && pill.visible && island.pillInteractive ? pill : null },
           Region { item: panel.revealProgress > 0.05 && leftWing.visible ? leftWing : null },
@@ -584,6 +637,7 @@ Item {
         id: leftWing
         objectName: "islandPanelLeftWing"
         hostPanel: panel
+        zoneName: "left"
         entries: root.leftLayoutEntries
         fixedEdgeValue: "start"
         x: root.vertical ? (root.position === "left" ? root.edgeInset : 0) : Style.gapsOut
@@ -594,6 +648,7 @@ Item {
         id: centerBeginWing
         objectName: "islandPanelCenterBeginWing"
         hostPanel: panel
+        zoneName: "centerBegin"
         entries: root.centerBeginEntries
         fixedEdgeValue: "end"
         x: root.vertical
@@ -610,6 +665,7 @@ Item {
         id: centerEndWing
         objectName: "islandPanelCenterEndWing"
         hostPanel: panel
+        zoneName: "centerEnd"
         entries: root.centerEndEntries
         fixedEdgeValue: "start"
         x: root.vertical
@@ -626,10 +682,73 @@ Item {
         id: rightWing
         objectName: "islandPanelRightWing"
         hostPanel: panel
+        zoneName: "right"
         entries: root.rightLayoutEntries
         fixedEdgeValue: "end"
         x: root.vertical ? (root.position === "left" ? root.edgeInset : 0) : (parent.width - width - Style.gapsOut)
         y: root.vertical ? (parent.height - height - Style.gapsOut) : (root.position === "top" ? root.edgeInset : 0)
+      }
+
+      // Drop-zone highlights shown along the bar while dragging a widget.
+      DropZoneCue {
+        objectName: "islandDropCue-left"
+        hostPanel: panel; zone: "left"; anchorWing: leftWing
+        fallbackX: root.vertical ? (root.position === "left" ? root.edgeInset : 0) : Style.gapsOut
+        fallbackY: root.vertical ? Style.gapsOut : (root.position === "top" ? root.edgeInset : 0)
+      }
+      DropZoneCue {
+        objectName: "islandDropCue-centerBegin"
+        hostPanel: panel; zone: "centerBegin"; anchorWing: centerBeginWing
+        fallbackX: root.vertical ? (root.position === "left" ? root.edgeInset : 0)
+          : Math.max(Style.gapsOut, pill.x - panel.centerWingGap - Style.space(64))
+        fallbackY: root.vertical
+          ? Math.max(Style.gapsOut, pill.y - panel.centerWingGap - Style.space(56))
+          : (root.position === "top" ? root.edgeInset : 0)
+      }
+      DropZoneCue {
+        objectName: "islandDropCue-centerEnd"
+        hostPanel: panel; zone: "centerEnd"; anchorWing: centerEndWing
+        fallbackX: root.vertical ? (root.position === "left" ? root.edgeInset : 0)
+          : Math.min(parent.width - Style.gapsOut - Style.space(64), pill.x + pill.width + panel.centerWingGap)
+        fallbackY: root.vertical
+          ? Math.min(parent.height - Style.gapsOut - Style.space(56), pill.y + pill.height + panel.centerWingGap)
+          : (root.position === "top" ? root.edgeInset : 0)
+      }
+      DropZoneCue {
+        objectName: "islandDropCue-right"
+        hostPanel: panel; zone: "right"; anchorWing: rightWing
+        fallbackX: root.vertical ? (root.position === "left" ? root.edgeInset : 0)
+          : (parent.width - Style.space(64) - Style.gapsOut)
+        fallbackY: root.vertical
+          ? (parent.height - Style.space(56) - Style.gapsOut)
+          : (root.position === "top" ? root.edgeInset : 0)
+      }
+
+      Rectangle {
+        id: dragGhost
+        objectName: "islandBarDragGhost"
+        z: 30
+        visible: panel.widgetDragging
+        width: root.vertical ? root.barSize : (dragGhostLabel.implicitWidth + 2 * Design.gap.medium)
+        height: root.vertical ? Math.max(Style.space(34), dragGhostLabel.implicitHeight + 2 * Design.gap.small) : Math.max(Style.space(22), panel.screenBarSize - Style.space(4))
+        x: root.vertical
+          ? (root.position === "left" ? root.edgeInset : 0)
+          : Math.max(Style.gapsOut, Math.min(parent.width - width - Style.gapsOut, panel.dragPoint.x - width / 2))
+        y: root.vertical
+          ? Math.max(Style.gapsOut, Math.min(parent.height - height - Style.gapsOut, panel.dragPoint.y - height / 2))
+          : (root.position === "top" ? root.edgeInset : 0) + (panel.screenBarSize - height) / 2
+        radius: root.pillRadius > 0 ? Math.min(root.pillRadius, height / 2) : Design.controlRadius
+        color: Design.opaqueCanvas
+        border.width: 1
+        border.color: Design.accent
+        opacity: 0.94
+        PlainText {
+          id: dragGhostLabel
+          anchors.centerIn: parent
+          text: root.vertical ? "󰇜" : ("󰇜  " + root.barWidgetTitle(panel.draggingWidgetId))
+          typeRole: "caption"
+          color: Design.text
+        }
       }
 
       NotchEar {
@@ -753,6 +872,7 @@ Item {
   component WidgetWing: Rectangle {
     id: wing
     required property var hostPanel
+    property string zoneName: ""
     property var entries: []
     property string fixedEdgeValue: "start"
     readonly property bool hovered: wingHover.hovered
@@ -761,6 +881,19 @@ Item {
       for (var i = 0; i < wingRepeater.count; i++) {
         var loader = wingRepeater.itemAt(i)
         if (loader && loader.widgetId === id && loader.item) out.push(loader.item)
+      }
+      return out
+    }
+    function slotBounds(container) {
+      var out = []
+      if (!container) return out
+      for (var i = 0; i < wingRepeater.count; i++) {
+        var loader = wingRepeater.itemAt(i)
+        if (!loader || !loader.visible) continue
+        var pt = loader.mapToItem(container, 0, 0)
+        var start = root.vertical ? pt.y : pt.x
+        var size = root.vertical ? loader.height : loader.width
+        out.push({ id: loader.widgetId, start: start, end: start + size })
       }
       return out
     }
@@ -790,11 +923,28 @@ Item {
         id: wingRepeater
         model: wing.entries
         Loader {
+          id: widgetLoader
           required property var modelData
           readonly property string widgetId: modelData.id
           readonly property var widgetComp: root.registryComponentFor(widgetId)
           active: !!widgetComp
           sourceComponent: widgetComp
+          opacity: hostPanel.draggingWidgetId === widgetId ? 0.35 : 1
+          DragHandler {
+            id: widgetDrag
+            target: null
+            acceptedButtons: Qt.LeftButton
+            dragThreshold: Style.space(6)
+            enabled: root.panelHostBarWidgets && !!root.shell && typeof root.shell.mutateShellConfig === "function"
+            onActiveChanged: {
+              if (active) hostPanel.beginWidgetDrag(widgetLoader.widgetId, wing.zoneName, widgetLoader, centroid.position)
+              else if (hostPanel.draggingWidgetId === widgetLoader.widgetId) hostPanel.finishWidgetDrag()
+            }
+            onCentroidChanged: {
+              if (active && hostPanel.draggingWidgetId === widgetLoader.widgetId)
+                hostPanel.updateWidgetDrag(widgetLoader.mapToItem(hostPanel.contentItem, centroid.position.x, centroid.position.y))
+            }
+          }
           function applyProps() {
             if (typeof root === "undefined" || !root || typeof wing === "undefined" || !wing || !item || !modelData) return
             if ("fixedEdge" in item) item.fixedEdge = wing.fixedEdgeValue
@@ -807,6 +957,26 @@ Item {
         }
       }
     }
+  }
+
+  component DropZoneCue: Rectangle {
+    id: cue
+    required property var hostPanel
+    required property string zone
+    required property Item anchorWing
+    property real fallbackX: 0
+    property real fallbackY: 0
+    readonly property bool targeted: hostPanel.dragTargetZone === zone
+    z: 20
+    visible: hostPanel.widgetDragging
+    x: anchorWing.visible ? anchorWing.x : fallbackX
+    y: anchorWing.visible ? anchorWing.y : fallbackY
+    width: anchorWing.visible ? anchorWing.width : (root.vertical ? root.barSize : Style.space(64))
+    height: anchorWing.visible ? anchorWing.height : (root.vertical ? Style.space(56) : hostPanel.screenBarSize)
+    radius: root.panelShape === "bar" ? Design.controlRadius : root.wingRadius
+    color: Qt.rgba(Design.accent.r, Design.accent.g, Design.accent.b, targeted ? 0.28 : 0.10)
+    border.width: targeted ? 2 : 1
+    border.color: Qt.rgba(Design.accent.r, Design.accent.g, Design.accent.b, targeted ? 0.95 : 0.45)
   }
 
   component NotchEar: Shape {

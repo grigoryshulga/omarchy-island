@@ -224,6 +224,62 @@ function displayName(id, metadata) {
   return shortName.replace(/[-_]+/g, " ").replace(/\b\w/g, function(ch) { return ch.toUpperCase() })
 }
 
+// Resolve pointer position along the bar axis to { zone, index } across the
+// 4 visible dock zones: left | centerBegin | centerEnd | right.
+// `slotsByZone` maps zone name -> array of { id, start, end } along the axis.
+function resolveBarDrop(axisPos, barLength, pillStart, pillEnd, slotsByZone, draggedId) {
+  var pos = Number(axisPos)
+  var len = Math.max(1, Number(barLength) || 1)
+  var pStart = Math.max(0, Math.min(len, Number(pillStart) || 0))
+  var pEnd = Math.max(pStart, Math.min(len, Number(pillEnd) || len))
+  var pillMid = (pStart + pEnd) / 2
+  var leftSplit = pStart / 2
+  var rightSplit = pEnd + (len - pEnd) / 2
+
+  var zone = "right"
+  if (pos < leftSplit) zone = "left"
+  else if (pos < pillMid) zone = "centerBegin"
+  else if (pos < rightSplit) zone = "centerEnd"
+  else zone = "right"
+
+  var rawSlots = slotsByZone && Array.isArray(slotsByZone[zone]) ? slotsByZone[zone] : []
+  var index = 0
+  for (var i = 0; i < rawSlots.length; i++) {
+    var slot = rawSlots[i]
+    if (!slot || slot.id === draggedId) continue
+    var mid = (Number(slot.start) + Number(slot.end)) / 2
+    if (pos > mid) index++
+  }
+  return { zone: zone, index: index }
+}
+
+// Resolve pointer Y inside PanelLayoutEditor to { zone, index } across zone cards.
+// `zoneRects` is [{ zone, top, bottom, rows: [{ id, top, bottom }] }].
+function resolveEditorDrop(y, zoneRects, draggedId) {
+  var list = Array.isArray(zoneRects) ? zoneRects : []
+  if (list.length === 0) return null
+  var pos = Number(y)
+  var best = list[0]
+  var bestDist = Infinity
+  for (var i = 0; i < list.length; i++) {
+    var z = list[i]
+    var dist = pos < z.top ? (z.top - pos) : pos > z.bottom ? (pos - z.bottom) : 0
+    if (dist < bestDist) {
+      bestDist = dist
+      best = z
+    }
+  }
+  var rows = Array.isArray(best.rows) ? best.rows : []
+  var index = 0
+  for (var j = 0; j < rows.length; j++) {
+    var row = rows[j]
+    if (!row || row.id === draggedId) continue
+    var mid = (Number(row.top) + Number(row.bottom)) / 2
+    if (pos > mid) index++
+  }
+  return { zone: best.zone, index: index }
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     SECTIONS: SECTIONS,
@@ -237,6 +293,8 @@ if (typeof module !== "undefined") {
     moveWidget: moveWidget,
     reorderWidget: reorderWidget,
     removeWidget: removeWidget,
-    displayName: displayName
+    displayName: displayName,
+    resolveBarDrop: resolveBarDrop,
+    resolveEditorDrop: resolveEditorDrop
   }
 }

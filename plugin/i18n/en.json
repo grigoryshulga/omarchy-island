@@ -770,7 +770,7 @@
   "settings.radialBraille": "Adaptive braille spotlight",
   "settings.panelHostBarWidgets": "Host Omarchy Bar widgets (full bar replacement)",
   "settings.panelLayout.title": "Bar widget placement",
-  "settings.panelLayout.description": "Pin widgets to any section of the panel. Changes sync directly with Omarchy's bar.layout in shell.json.",
+  "settings.panelLayout.description": "Drag widgets between sections here or directly on the bar. Changes sync with Omarchy's bar.layout in shell.json.",
   "settings.panelLayout.empty": "No widgets pinned here",
   "settings.panelLayout.zoneLabel": "Section",
   "settings.panelLayout.zone.left": "Left edge",

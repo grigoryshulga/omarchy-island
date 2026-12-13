@@ -774,7 +774,7 @@
   "settings.radialBraille": "Адаптивная подсветка Брайля",
   "settings.panelHostBarWidgets": "Отображать виджеты Omarchy Bar (полная замена бара)",
   "settings.panelLayout.title": "Расположение виджетов панели",
-  "settings.panelLayout.description": "Крепите виджеты к любой зоне панели. Изменения сразу сохраняются в bar.layout в shell.json.",
+  "settings.panelLayout.description": "Перетаскивайте виджеты между зонами здесь или прямо на панели. Изменения сразу сохраняются в bar.layout в shell.json.",
   "settings.panelLayout.empty": "В этой зоне нет виджетов",
   "settings.panelLayout.zoneLabel": "Зона",
   "settings.panelLayout.zone.left": "Левый край",

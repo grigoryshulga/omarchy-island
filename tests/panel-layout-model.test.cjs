@@ -64,4 +64,30 @@ assert.deepEqual(removed.centerEnd.map(e => model.entryId(e)), ['omarchy.mv7plus
 assert.equal(model.displayName('chaves.omaseed', { name: 'OmaSeed' }), 'OmaSeed');
 assert.equal(model.displayName('omarchy.active-window', null), 'Active Window');
 
+// 7. Bar drag drop resolution across all 4 visible zones + insertion index.
+const slots = {
+  left: [{ id: 'omarchy.workspaces', start: 8, end: 88 }],
+  centerBegin: [],
+  centerEnd: [{ id: 'a', start: 1040, end: 1070 }, { id: 'b', start: 1076, end: 1106 }],
+  right: [{ id: 'omarchy.power', start: 1850, end: 1900 }]
+};
+assert.deepEqual(model.resolveBarDrop(120, 1920, 890, 1030, slots, 'omarchy.power'), { zone: 'left', index: 1 });
+assert.deepEqual(model.resolveBarDrop(20, 1920, 890, 1030, slots, 'omarchy.power'), { zone: 'left', index: 0 });
+assert.deepEqual(model.resolveBarDrop(700, 1920, 890, 1030, slots, 'omarchy.power'), { zone: 'centerBegin', index: 0 });
+assert.deepEqual(model.resolveBarDrop(1050, 1920, 890, 1030, slots, 'omarchy.power'), { zone: 'centerEnd', index: 0 });
+assert.deepEqual(model.resolveBarDrop(1073, 1920, 890, 1030, slots, 'omarchy.power'), { zone: 'centerEnd', index: 1 });
+assert.deepEqual(model.resolveBarDrop(1200, 1920, 890, 1030, slots, 'omarchy.power'), { zone: 'centerEnd', index: 2 });
+assert.deepEqual(model.resolveBarDrop(1880, 1920, 890, 1030, slots, 'omarchy.workspaces'), { zone: 'right', index: 1 });
+
+// 8. Editor drag drop resolution across zone cards + rows.
+const editorRects = [
+  { zone: 'left', top: 0, bottom: 90, rows: [{ id: 'w1', top: 30, bottom: 60 }, { id: 'w2', top: 64, bottom: 88 }] },
+  { zone: 'centerBegin', top: 100, bottom: 160, rows: [] },
+  { zone: 'right', top: 170, bottom: 250, rows: [{ id: 'w3', top: 200, bottom: 230 }] }
+];
+assert.deepEqual(model.resolveEditorDrop(35, editorRects, 'w3'), { zone: 'left', index: 0 });
+assert.deepEqual(model.resolveEditorDrop(80, editorRects, 'w3'), { zone: 'left', index: 2 });
+assert.deepEqual(model.resolveEditorDrop(130, editorRects, 'w1'), { zone: 'centerBegin', index: 0 });
+assert.deepEqual(model.resolveEditorDrop(225, editorRects, 'w1'), { zone: 'right', index: 1 });
+
 console.log('PASS: panel layout model zones, tray handling, move/reorder/remove.');
