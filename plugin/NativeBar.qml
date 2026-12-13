@@ -796,7 +796,7 @@ Item {
           active: !!widgetComp
           sourceComponent: widgetComp
           function applyProps() {
-            if (!item) return
+            if (typeof root === "undefined" || !root || typeof wing === "undefined" || !wing || !item || !modelData) return
             if ("fixedEdge" in item) item.fixedEdge = wing.fixedEdgeValue
             if ("inTraySection" in item) item.inTraySection = modelData.section === "tray"
             if ("bar" in item) item.bar = root
