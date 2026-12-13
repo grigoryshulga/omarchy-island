@@ -9,6 +9,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "." as Island
 import "PanelGeometry.js" as Geometry
+import "PanelLayoutModel.js" as PanelLayout
 import "SettingsModel.mjs" as Settings
 import "DesignTokens.js" as Tokens
 
@@ -29,44 +30,76 @@ Item {
   readonly property bool panelTray: islandSettings && islandSettings.panelTray === true
   readonly property bool panelActiveWindow: islandSettings && islandSettings.panelActiveWindow === true
   readonly property bool panelCamera: islandSettings && islandSettings.panelCamera === true
-  readonly property var leftLayoutEntries: {
-    var result = []
-    if (panelHostBarWidgets) {
-      var layout = barConfig && barConfig.layout ? barConfig.layout : {}
-      for (var s of ["left", "centerBegin"]) {
-        var list = Array.isArray(layout[s]) ? layout[s] : []
-        for (var i = 0; i < list.length; i++) {
-          var id = entryId(list[i])
-          if (id && id !== islandId) result.push({ id: id, settings: entrySettings(list[i]), section: s })
-        }
+  readonly property var hostedZones: PanelLayout.resolveZones(
+    barConfig && barConfig.layout ? barConfig.layout : ({}),
+    islandId,
+    {
+      hostBarWidgets: panelHostBarWidgets,
+      panelShape: panelShape,
+      panelWorkspaces: panelWorkspaces,
+      panelTray: panelTray,
+      panelActiveWindow: panelActiveWindow,
+      panelCamera: panelCamera
+    })
+  readonly property var leftLayoutEntries: hostedZones.left
+  readonly property var centerBeginEntries: hostedZones.centerBegin
+  readonly property var centerEndEntries: hostedZones.centerEnd
+  readonly property var rightLayoutEntries: hostedZones.right
+  function entryId(entry) { return PanelLayout.entryId(entry) }
+  function entrySettings(entry) { return PanelLayout.entrySettings(entry) }
+  function moveBarWidget(id, targetZone, targetIndex) {
+    if (!shell || typeof shell.mutateShellConfig !== "function") return false
+    var result = shell.mutateShellConfig(config => {
+      if (!config.bar) config.bar = {}
+      config.bar.layout = PanelLayout.moveWidget(config.bar.layout, id, targetZone, targetIndex, root.islandId)
+    })
+    return result !== false
+  }
+  function reorderBarWidget(id, delta) {
+    if (!shell || typeof shell.mutateShellConfig !== "function") return false
+    var result = shell.mutateShellConfig(config => {
+      if (!config.bar) config.bar = {}
+      config.bar.layout = PanelLayout.reorderWidget(config.bar.layout, id, delta, root.islandId)
+    })
+    return result !== false
+  }
+  function removeBarWidget(id) {
+    if (!shell || typeof shell.mutateShellConfig !== "function") return false
+    var result = shell.mutateShellConfig(config => {
+      if (!config.bar) config.bar = {}
+      config.bar.layout = PanelLayout.removeWidget(config.bar.layout, id, root.islandId)
+    })
+    return result !== false
+  }
+  function barWidgetTitle(id) {
+    var meta = barWidgetRegistry && typeof barWidgetRegistry.metadataFor === "function"
+      ? barWidgetRegistry.metadataFor(id) : null
+    return PanelLayout.displayName(id, meta)
+  }
+  function availableBarWidgets() {
+    if (!barWidgetRegistry) return []
+    var ids = typeof barWidgetRegistry.availableIds === "function"
+      ? barWidgetRegistry.availableIds()
+      : (barWidgetRegistry.widgets ? Object.keys(barWidgetRegistry.widgets) : [])
+    var placed = {}
+    placed[islandId] = true
+    var layout = barConfig && barConfig.layout ? barConfig.layout : ({})
+    for (var s = 0; s < PanelLayout.SECTIONS.length; s++) {
+      var list = Array.isArray(layout[PanelLayout.SECTIONS[s]]) ? layout[PanelLayout.SECTIONS[s]] : []
+      for (var i = 0; i < list.length; i++) {
+        var pid = PanelLayout.entryId(list[i])
+        if (pid) placed[pid] = true
       }
     }
-    if (panelWorkspaces && !result.some(e => e.id === "omarchy.workspaces"))
-      result.unshift({ id: "omarchy.workspaces", settings: {}, section: "left" })
-    if (panelActiveWindow && panelShape === "bar" && !result.some(e => e.id === "omarchy.active-window"))
-      result.push({ id: "omarchy.active-window", settings: {}, section: "left" })
-    return result
-  }
-  readonly property var rightLayoutEntries: {
-    var result = []
-    if (panelHostBarWidgets) {
-      var layout = barConfig && barConfig.layout ? barConfig.layout : {}
-      for (var s of ["centerEnd", "right", "tray"]) {
-        var list = Array.isArray(layout[s]) ? layout[s] : []
-        for (var i = 0; i < list.length; i++) {
-          var id = entryId(list[i])
-          if (id && id !== islandId) result.push({ id: id, settings: entrySettings(list[i]), section: s })
-        }
-      }
+    var out = []
+    for (var j = 0; j < ids.length; j++) {
+      var wid = String(ids[j] || "")
+      if (!wid || placed[wid]) continue
+      out.push({ id: wid, name: barWidgetTitle(wid) })
     }
-    if (panelCamera && !result.some(e => e.id === "omarchy.camera"))
-      result.unshift({ id: "omarchy.camera", settings: {}, section: "right" })
-    if (panelTray && !result.some(e => e.id === "omarchy.tray"))
-      result.push({ id: "omarchy.tray", settings: {}, section: "right" })
-    return result
+    out.sort(function(a, b) { return a.name.localeCompare(b.name) })
+    return out
   }
-  function entryId(entry) { return typeof entry === "string" ? entry : (entry && entry.id ? String(entry.id) : "") }
-  function entrySettings(entry) { return entry && typeof entry === "object" ? entry : {} }
   property bool traySectionDragActive: false
   property bool traySectionPopoutOpen: false
   property var clickTargets: []
@@ -450,7 +483,8 @@ Item {
           && window.lastIpcObject && (Number(window.lastIpcObject.fullscreen) & 2) !== 0)
       }
       readonly property bool showingPill: !root.barHidden && !fullscreen && !root.sessionLocked
-      readonly property bool revealWanted: !root.panelAutoHide || hotEdgeHover.hovered || leftWingHover.hovered || rightWingHover.hovered
+      readonly property bool revealWanted: !root.panelAutoHide || hotEdgeHover.hovered
+        || leftWing.hovered || centerBeginWing.hovered || centerEndWing.hovered || rightWing.hovered
         || island.barPointerHovered || island.popupOpen || island.showOsd || island.showAlert || island.hoverOpen || island.pinned || root.activePopout !== null
       property bool revealHeld: false
       onRevealWantedChanged: {
@@ -507,6 +541,8 @@ Item {
           Region { item: hotEdge.visible ? hotEdge : null },
           Region { item: panel.revealProgress > 0.05 && pill.visible && island.pillInteractive ? pill : null },
           Region { item: panel.revealProgress > 0.05 && leftWing.visible ? leftWing : null },
+          Region { item: panel.revealProgress > 0.05 && centerBeginWing.visible ? centerBeginWing : null },
+          Region { item: panel.revealProgress > 0.05 && centerEndWing.visible ? centerEndWing : null },
           Region { item: panel.revealProgress > 0.05 && rightWing.visible ? rightWing : null }
         ]
       }
@@ -533,111 +569,67 @@ Item {
 
       function hostedWidgets(id) {
         var out = []
-        for (var r of [leftWingRepeater, rightWingRepeater]) {
-          for (var i = 0; i < r.count; i++) {
-            var loader = r.itemAt(i)
-            if (loader && loader.widgetId === id && loader.item) out.push(loader.item)
-          }
+        for (var w of [leftWing, centerBeginWing, centerEndWing, rightWing]) {
+          var found = w.widgetsFor(id)
+          for (var i = 0; i < found.length; i++) out.push(found[i])
         }
         return out
       }
 
-      Rectangle {
+      readonly property real centerWingGap: root.panelShape === "notch"
+        ? root.notchShoulderRadius + Design.gap.small
+        : root.panelShape === "pill" ? Design.gap.small : Design.gap.tight
+
+      WidgetWing {
         id: leftWing
         objectName: "islandPanelLeftWing"
-        visible: panel.showingPill && (!root.panelAutoHide || panel.revealProgress > 0) && (root.vertical ? leftWingRow.implicitHeight > 0 : leftWingRow.implicitWidth > 0)
-        opacity: panel.autoHideOpacity
-        transform: Translate { x: panel.autoHideShiftX; y: panel.autoHideShiftY }
-        HoverHandler { id: leftWingHover }
+        hostPanel: panel
+        entries: root.leftLayoutEntries
+        fixedEdgeValue: "start"
         x: root.vertical ? (root.position === "left" ? root.edgeInset : 0) : Style.gapsOut
         y: root.vertical ? Style.gapsOut : (root.position === "top" ? root.edgeInset : 0)
-        width: root.vertical ? root.barSize : (leftWingRow.implicitWidth + 2 * root.wingPadding)
-        height: root.vertical ? (leftWingRow.implicitHeight + 2 * root.wingPadding) : panel.screenBarSize
-        color: root.panelShape === "bar" ? "transparent" : panel.panelSurfaceColor
-        radius: root.panelShape === "bar" ? 0 : root.wingRadius
-        topLeftRadius: root.panelShape === "notch" && (root.position === "top" || root.position === "left") ? 0 : radius
-        topRightRadius: root.panelShape === "notch" && (root.position === "top" || root.position === "right") ? 0 : radius
-        bottomLeftRadius: root.panelShape === "notch" && (root.position === "bottom" || root.position === "left") ? 0 : radius
-        bottomRightRadius: root.panelShape === "notch" && (root.position === "bottom" || root.position === "right") ? 0 : radius
-        border.width: root.panelShape === "pill" && root.panelBackground === "oledBlack" && !panel.consoleActive ? 1 : 0
-        border.color: Qt.rgba(1, 1, 1, 0.10)
-        Grid {
-          id: leftWingRow
-          anchors.centerIn: parent
-          columns: root.vertical ? 1 : -1
-          rows: root.vertical ? -1 : 1
-          columnSpacing: Design.gap.tight
-          rowSpacing: Design.gap.tight
-          Repeater {
-            id: leftWingRepeater
-            model: root.leftLayoutEntries
-            Loader {
-              required property var modelData
-              readonly property string widgetId: modelData.id
-              readonly property var widgetComp: root.registryComponentFor(widgetId)
-              active: !!widgetComp
-              sourceComponent: widgetComp
-              function applyProps() {
-                if (!item) return
-                if ("fixedEdge" in item) item.fixedEdge = root.vertical ? "top" : "left"
-                if ("inTraySection" in item) item.inTraySection = modelData.section === "tray"
-                if ("bar" in item) item.bar = root
-                if ("moduleName" in item) item.moduleName = modelData.id
-                if ("settings" in item) item.settings = modelData.settings || ({})
-              }
-              onLoaded: { applyProps(); Qt.callLater(applyProps) }
-            }
-          }
-        }
       }
 
-      Rectangle {
+      WidgetWing {
+        id: centerBeginWing
+        objectName: "islandPanelCenterBeginWing"
+        hostPanel: panel
+        entries: root.centerBeginEntries
+        fixedEdgeValue: "end"
+        x: root.vertical
+          ? (root.position === "left" ? root.edgeInset : 0)
+          : Math.max(leftWing.visible ? leftWing.x + leftWing.width + Design.gap.small : Style.gapsOut,
+                     pill.x - panel.centerWingGap - width)
+        y: root.vertical
+          ? Math.max(leftWing.visible ? leftWing.y + leftWing.height + Design.gap.small : Style.gapsOut,
+                     pill.y - panel.centerWingGap - height)
+          : (root.position === "top" ? root.edgeInset : 0)
+      }
+
+      WidgetWing {
+        id: centerEndWing
+        objectName: "islandPanelCenterEndWing"
+        hostPanel: panel
+        entries: root.centerEndEntries
+        fixedEdgeValue: "start"
+        x: root.vertical
+          ? (root.position === "left" ? root.edgeInset : 0)
+          : Math.min((rightWing.visible ? rightWing.x - Design.gap.small : parent.width - Style.gapsOut) - width,
+                     pill.x + pill.width + panel.centerWingGap)
+        y: root.vertical
+          ? Math.min((rightWing.visible ? rightWing.y - Design.gap.small : parent.height - Style.gapsOut) - height,
+                     pill.y + pill.height + panel.centerWingGap)
+          : (root.position === "top" ? root.edgeInset : 0)
+      }
+
+      WidgetWing {
         id: rightWing
         objectName: "islandPanelRightWing"
-        visible: panel.showingPill && (!root.panelAutoHide || panel.revealProgress > 0) && (root.vertical ? rightWingRow.implicitHeight > 0 : rightWingRow.implicitWidth > 0)
-        opacity: panel.autoHideOpacity
-        transform: Translate { x: panel.autoHideShiftX; y: panel.autoHideShiftY }
-        HoverHandler { id: rightWingHover }
+        hostPanel: panel
+        entries: root.rightLayoutEntries
+        fixedEdgeValue: "end"
         x: root.vertical ? (root.position === "left" ? root.edgeInset : 0) : (parent.width - width - Style.gapsOut)
         y: root.vertical ? (parent.height - height - Style.gapsOut) : (root.position === "top" ? root.edgeInset : 0)
-        width: root.vertical ? root.barSize : (rightWingRow.implicitWidth + 2 * root.wingPadding)
-        height: root.vertical ? (rightWingRow.implicitHeight + 2 * root.wingPadding) : panel.screenBarSize
-        color: root.panelShape === "bar" ? "transparent" : panel.panelSurfaceColor
-        radius: root.panelShape === "bar" ? 0 : root.wingRadius
-        topLeftRadius: root.panelShape === "notch" && (root.position === "top" || root.position === "left") ? 0 : radius
-        topRightRadius: root.panelShape === "notch" && (root.position === "top" || root.position === "right") ? 0 : radius
-        bottomLeftRadius: root.panelShape === "notch" && (root.position === "bottom" || root.position === "left") ? 0 : radius
-        bottomRightRadius: root.panelShape === "notch" && (root.position === "bottom" || root.position === "right") ? 0 : radius
-        border.width: root.panelShape === "pill" && root.panelBackground === "oledBlack" && !panel.consoleActive ? 1 : 0
-        border.color: Qt.rgba(1, 1, 1, 0.10)
-        Grid {
-          id: rightWingRow
-          anchors.centerIn: parent
-          columns: root.vertical ? 1 : -1
-          rows: root.vertical ? -1 : 1
-          columnSpacing: Design.gap.tight
-          rowSpacing: Design.gap.tight
-          Repeater {
-            id: rightWingRepeater
-            model: root.rightLayoutEntries
-            Loader {
-              required property var modelData
-              readonly property string widgetId: modelData.id
-              readonly property var widgetComp: root.registryComponentFor(widgetId)
-              active: !!widgetComp
-              sourceComponent: widgetComp
-              function applyProps() {
-                if (!item) return
-                if ("fixedEdge" in item) item.fixedEdge = root.vertical ? "bottom" : "right"
-                if ("inTraySection" in item) item.inTraySection = modelData.section === "tray"
-                if ("bar" in item) item.bar = root
-                if ("moduleName" in item) item.moduleName = modelData.id
-                if ("settings" in item) item.settings = modelData.settings || ({})
-              }
-              onLoaded: { applyProps(); Qt.callLater(applyProps) }
-            }
-          }
-        }
       }
 
       NotchEar {
@@ -719,8 +711,8 @@ Item {
       }
 
       PopupWindow {
-        visible: pill.visible && island.pillInteractive && !island.popupOpen && root.tooltipText !== "" && !!root.tooltipTarget
-          && root.tooltipTarget.QsWindow.window === island.QsWindow.window
+        visible: panel.showingPill && !island.popupOpen && root.tooltipText !== "" && !!root.tooltipTarget
+          && root.tooltipTarget.QsWindow && root.tooltipTarget.QsWindow.window === panel
         color: "transparent"
         implicitWidth: tooltip.implicitWidth
         implicitHeight: tooltip.implicitHeight
@@ -731,7 +723,13 @@ Item {
           edges: root.position === "bottom" ? Edges.Top : root.position === "left" ? Edges.Right
             : root.position === "right" ? Edges.Left : Edges.Bottom
           gravity: tooltipAnchor.edges
-          rect: Qt.rect(pill.x, pill.y, pill.width, pill.height)
+          rect: {
+            if (root.tooltipTarget && root.tooltipTarget.QsWindow && root.tooltipTarget.QsWindow.window === panel) {
+              var pt = root.tooltipTarget.mapToItem(panel.contentItem, 0, 0)
+              return Qt.rect(pt.x, pt.y, Math.max(1, root.tooltipTarget.width), Math.max(1, root.tooltipTarget.height))
+            }
+            return Qt.rect(pill.x, pill.y, pill.width, pill.height)
+          }
         }
         BorderSurface {
           id: tooltip
@@ -747,6 +745,65 @@ Item {
             color: Commons.Color.tooltip.text
             text: root.tooltipText
           }
+        }
+      }
+    }
+  }
+
+  component WidgetWing: Rectangle {
+    id: wing
+    required property var hostPanel
+    property var entries: []
+    property string fixedEdgeValue: "start"
+    readonly property bool hovered: wingHover.hovered
+    function widgetsFor(id) {
+      var out = []
+      for (var i = 0; i < wingRepeater.count; i++) {
+        var loader = wingRepeater.itemAt(i)
+        if (loader && loader.widgetId === id && loader.item) out.push(loader.item)
+      }
+      return out
+    }
+    visible: hostPanel.showingPill && (!root.panelAutoHide || hostPanel.revealProgress > 0)
+      && (root.vertical ? wingRow.implicitHeight > 0 : wingRow.implicitWidth > 0)
+    opacity: hostPanel.autoHideOpacity
+    transform: Translate { x: hostPanel.autoHideShiftX; y: hostPanel.autoHideShiftY }
+    HoverHandler { id: wingHover }
+    width: root.vertical ? root.barSize : (wingRow.implicitWidth + 2 * root.wingPadding)
+    height: root.vertical ? (wingRow.implicitHeight + 2 * root.wingPadding) : hostPanel.screenBarSize
+    color: root.panelShape === "bar" ? "transparent" : hostPanel.panelSurfaceColor
+    radius: root.panelShape === "bar" ? 0 : root.wingRadius
+    topLeftRadius: root.panelShape === "notch" && (root.position === "top" || root.position === "left") ? 0 : radius
+    topRightRadius: root.panelShape === "notch" && (root.position === "top" || root.position === "right") ? 0 : radius
+    bottomLeftRadius: root.panelShape === "notch" && (root.position === "bottom" || root.position === "left") ? 0 : radius
+    bottomRightRadius: root.panelShape === "notch" && (root.position === "bottom" || root.position === "right") ? 0 : radius
+    border.width: root.panelShape === "pill" && root.panelBackground === "oledBlack" && !hostPanel.consoleActive ? 1 : 0
+    border.color: Qt.rgba(1, 1, 1, 0.10)
+    Grid {
+      id: wingRow
+      anchors.centerIn: parent
+      columns: root.vertical ? 1 : -1
+      rows: root.vertical ? -1 : 1
+      columnSpacing: Design.gap.tight
+      rowSpacing: Design.gap.tight
+      Repeater {
+        id: wingRepeater
+        model: wing.entries
+        Loader {
+          required property var modelData
+          readonly property string widgetId: modelData.id
+          readonly property var widgetComp: root.registryComponentFor(widgetId)
+          active: !!widgetComp
+          sourceComponent: widgetComp
+          function applyProps() {
+            if (!item) return
+            if ("fixedEdge" in item) item.fixedEdge = wing.fixedEdgeValue
+            if ("inTraySection" in item) item.inTraySection = modelData.section === "tray"
+            if ("bar" in item) item.bar = root
+            if ("moduleName" in item) item.moduleName = modelData.id
+            if ("settings" in item) item.settings = modelData.settings || ({})
+          }
+          onLoaded: { applyProps(); Qt.callLater(applyProps) }
         }
       }
     }

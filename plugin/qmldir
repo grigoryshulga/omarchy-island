@@ -120,4 +120,5 @@ AgentUsage 1.0 AgentUsage.qml
 ExternalActivitiesState 1.0 ExternalActivitiesState.qml
 ExternalActivityCard 1.0 ExternalActivityCard.qml
 NotchShape 1.0 NotchShape.qml
+PanelLayoutEditor 1.0 PanelLayoutEditor.qml
 SystemSettingsView 1.0 SystemSettingsView.qml

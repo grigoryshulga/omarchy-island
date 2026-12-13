@@ -114,12 +114,14 @@ Item {
   }
   function closeEditors() {
     for(var i=0;i<groups.count;i++) groups.itemAt(i).closeEditors()
+    if(panelLayoutEditorLoader.item) panelLayoutEditorLoader.item.closeEditors()
     if(clockEditor.item) clockEditor.item.closeEditors()
     if(positionEditor.item) positionEditor.item.editor.close()
     ownsKeys=false
   }
   function updateOwnsKeys() {
-    var open=(!!clockEditor.item && clockEditor.item.ownsKeys)
+    var open=(!!panelLayoutEditorLoader.item && panelLayoutEditorLoader.item.ownsKeys)
+      || (!!clockEditor.item && clockEditor.item.ownsKeys)
       || (!!positionEditor.item && positionEditor.item.editor.popupOpen)
     for(var i=0;i<groups.count;i++) open=open || groups.itemAt(i).hasOpenEditor()
     ownsKeys=open
@@ -268,6 +270,17 @@ Item {
         typeRole:"body"
         color:Design.secondaryText
         wrapMode:Text.Wrap
+      }
+      Loader {
+        id:panelLayoutEditorLoader
+        width:body.width
+        active:root.visible && root.active && !root.searching && root.standalone && root.sections[root.category].id==="panel" && Settings.get(root.settings,"panelHostBarWidgets")
+        visible:active
+        sourceComponent:PanelLayoutEditor {
+          bar:root.bar;settings:root.settings;strings:root.strings;active:root.active
+          onOwnsKeysChanged:root.updateOwnsKeys()
+        }
+        onItemChanged:root.updateOwnsKeys()
       }
       Loader {
         id:clockEditor

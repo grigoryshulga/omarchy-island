@@ -18,7 +18,20 @@ ShellRoot {
 
     function updateEntryInline(id, entry) {
       if (id !== "gshulga.island") return false
-      config = { position: config.position, layout: { right: [entry] } }
+      var next = JSON.parse(JSON.stringify(config))
+      var replaced = false
+      for (var sec of ["left", "centerBegin", "center", "centerEnd", "right", "tray"]) {
+        if (!Array.isArray(next.layout[sec])) continue
+        for (var i = 0; i < next.layout[sec].length; i++) {
+          var item = next.layout[sec][i]
+          if (item === id || (item && item.id === id)) {
+            next.layout[sec][i] = entry
+            replaced = true
+          }
+        }
+      }
+      if (!replaced) next.layout.right = [entry]
+      config = next
       return true
     }
     function mutateShellConfig(mutate) {
@@ -29,8 +42,31 @@ ShellRoot {
     function firstPartyServiceFor(id) { return null }
   }
 
+  Component {
+    id: demoHostedWidget
+    Item {
+      property var bar: null
+      property string moduleName: ""
+      property var settings: ({})
+      property string fixedEdge: ""
+      property bool inTraySection: false
+      implicitWidth: 22
+      implicitHeight: 18
+      width: implicitWidth
+      height: implicitHeight
+    }
+  }
+  QtObject {
+    id: mockWidgetRegistry
+    readonly property var widgets: ({
+      "demo.badge": { component: demoHostedWidget, metadata: { name: "Demo Badge" } }
+    })
+    function metadataFor(id) { return widgets[id] ? widgets[id].metadata : null }
+    function availableIds() { return Object.keys(widgets) }
+  }
+
   Island.Service { id: service }
-  Adapter.Bar { id: bar; shell: host; barConfig: host.config }
+  Adapter.Bar { id: bar; shell: host; barConfig: host.config; barWidgetRegistry: mockWidgetRegistry }
 
   TestCase {
     id: test
@@ -267,6 +303,21 @@ ShellRoot {
         tryVerify(() => panelWin.exclusiveZone === 0 && findChild(strip, "islandAutoHideHotEdge").visible)
         widget.updateSetting("panelAutoHide", false)
         tryVerify(() => panelWin.exclusiveZone > 0)
+        widget.updateSetting("panelHostBarWidgets", true)
+        tryVerify(() => !!findChild(settings, "panelLayoutEditor"))
+        verify(bar.moveBarWidget("demo.badge", "centerBegin"))
+        const centerBeginWing = findChild(strip, "islandPanelCenterBeginWing")
+        const centerEndWing = findChild(strip, "islandPanelCenterEndWing")
+        const leftWing = findChild(strip, "islandPanelLeftWing")
+        tryVerify(() => centerBeginWing.visible && centerBeginWing.x + centerBeginWing.width <= pill.x)
+        compare(bar.moduleWidgets("demo.badge").length, Quickshell.screens.length)
+        verify(bar.moveBarWidget("demo.badge", "centerEnd"))
+        tryVerify(() => !centerBeginWing.visible && centerEndWing.visible && centerEndWing.x >= pill.x + pill.width)
+        verify(bar.moveBarWidget("demo.badge", "left"))
+        tryVerify(() => !centerEndWing.visible && leftWing.visible && leftWing.x < pill.x)
+        verify(bar.removeBarWidget("demo.badge"))
+        tryVerify(() => !leftWing.visible)
+        widget.updateSetting("panelHostBarWidgets", false)
         compare(placement.value, "top")
         placement.changed("left")
         tryCompare(widget, "configuredFormat", "HH\nmm")
